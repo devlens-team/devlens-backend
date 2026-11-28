@@ -1,0 +1,79 @@
+package com.devlens.backend.ai;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import tools.jackson.databind.PropertyNamingStrategies;
+import tools.jackson.databind.annotation.JsonNaming;
+
+import java.util.List;
+
+/**
+ * AI servisi kontratinin Java karsiligi. Tek kaynak: devlens-ai/contracts/devlens.schema.json
+ * Istege bagli alanlar null ise gonderilmez; AI servisi null kabul etmez.
+ */
+public final class AiContract {
+
+    private AiContract() {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record DiffFile(
+            String path,
+            String previousPath,
+            String status,
+            String patch,
+            String language,
+            Boolean truncated) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record AnalyzeRequest(
+            String repo,
+            int prNumber,
+            String headSha,
+            List<DiffFile> files,
+            String contextLevel,
+            String provider,
+            String promptVersion) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record Finding(
+            String id,
+            String file,
+            Integer lineStart,
+            Integer lineEnd,
+            String category,
+            String severity,
+            String title,
+            String explanation,
+            String evidence,
+            Double confidence) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record SkippedFile(String path, String reason) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record Usage(Integer inputTokens, Integer outputTokens, Integer latencyMs) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record AnalyzeResponse(
+            String headSha,
+            List<Finding> findings,
+            List<SkippedFile> skippedFiles,
+            String model,
+            String provider,
+            String promptVersion,
+            Usage usage) {
+    }
+
+    public record ErrorBody(ErrorDetail error) {
+    }
+
+    public record ErrorDetail(String code, String message, Boolean retryable) {
+    }
+}
