@@ -1,0 +1,46 @@
+# DevLens local gelistirme ortami
+#   Sadece veritabani:        docker compose up -d
+#   Veritabani + pgAdmin:     docker compose --profile tools up -d
+#   Durdurmak:                docker compose down
+#   Veriyi tamamen silmek:    docker compose down -v
+name: devlens
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: devlens-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_NAME:-devlens}
+      POSTGRES_USER: ${DB_USER:-devlens}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-devlens}
+      TZ: UTC
+    ports:
+      # Host tarafinda 5433: makinede kurulu bir PostgreSQL (5432) ile cakismasin diye
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - devlens-pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:9
+    container_name: devlens-pgadmin
+    profiles: ["tools"]
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@devlens.dev}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+    ports:
+      - "${PGADMIN_PORT:-5050}:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  devlens-pgdata:

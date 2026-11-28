@@ -1,0 +1,37 @@
+name: Backend CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: devlens
+          POSTGRES_USER: devlens
+          POSTGRES_PASSWORD: devlens
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U devlens -d devlens"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build & test
+        env:
+          DB_PORT: "5432"
+        run: chmod +x mvnw && ./mvnw -B verify
