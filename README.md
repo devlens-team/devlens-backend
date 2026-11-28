@@ -28,6 +28,26 @@ Kontrol:
 - http://localhost:8080/api/v1/ping
 - http://localhost:8080/actuator/health
 
+## Analiz akisi
+
+Backend, PR diff'ini AI servisine (`devlens-ai`) gonderir, donen bulgulari dogrulayip kaydeder.
+Henuz GitHub baglantisi yok; analiz elle tetiklenir.
+
+| Uc nokta | Aciklama |
+|---|---|
+| `POST /api/v1/analyses` | Analiz baslatir (**yalnizca `local` profili**) |
+| `GET /api/v1/analyses` | Son 50 analiz |
+| `GET /api/v1/analyses/{id}` | Bulgular ve atlanan dosyalar |
+
+Deneme icin once AI servisini calistirin (`devlens-ai` README, sahte mod), sonra:
+
+```powershell
+Invoke-RestMethod http://localhost:8080/api/v1/analyses -Method Post -ContentType "application/json" `
+  -InFile examples/sample-analysis.json
+```
+
+AI servisi hata verirse analiz yine kaydedilir: `status` alani `FAILED`, nedeni `errorCode` alanindadir.
+
 ## Local veritabani (Docker)
 
 | | |
@@ -91,3 +111,6 @@ Yeni ozellikleri feature bazli paketler halinde ekleyin (`com.devlens.backend.re
 | `SERVER_PORT` | `8080` |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` |
 | `SPRING_PROFILES_ACTIVE` | `local` |
+| `AI_SERVICE_URL` | `http://localhost:8000` |
+| `AI_PROVIDER` | `gemini` |
+| `AI_READ_TIMEOUT` | `120s` |
