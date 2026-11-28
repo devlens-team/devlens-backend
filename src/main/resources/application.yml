@@ -1,6 +1,9 @@
 spring:
   application:
     name: devlens-backend
+  config:
+    # .env varsa okunur (git'e gonderilmez). Terminalde tanimli degiskenler onceliklidir.
+    import: optional:file:.env[.properties]
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
 
@@ -37,6 +40,12 @@ app:
     read-timeout: ${AI_READ_TIMEOUT:120s}
     max-attempts: 3                    # yalnizca tekrar denenebilir hatalarda
     retry-delay: 1s
+  github:
+    api-url: https://api.github.com
+    token: ${GITHUB_TOKEN:}
+    webhook-secret: ${GITHUB_WEBHOOK_SECRET:}
+    connect-timeout: 10s
+    read-timeout: 30s
 
 management:
   endpoints:

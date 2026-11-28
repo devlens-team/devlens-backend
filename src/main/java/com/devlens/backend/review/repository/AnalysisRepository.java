@@ -11,6 +11,8 @@ import java.util.UUID;
 
 public interface AnalysisRepository extends JpaRepository<Analysis, UUID> {
 
+    boolean existsByRepoAndPrNumberAndHeadShaAndReviewUrlIsNotNull(String repo, int prNumber, String headSha);
+
     @Query("""
             select new com.devlens.backend.review.dto.AnalysisSummary(
                 a.id, a.repo, a.prNumber, a.headSha, a.status, size(a.findings), a.createdAt)

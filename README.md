@@ -31,7 +31,26 @@ Kontrol:
 ## Analiz akisi
 
 Backend, PR diff'ini AI servisine (`devlens-ai`) gonderir, donen bulgulari dogrulayip kaydeder.
-Henuz GitHub baglantisi yok; analiz elle tetiklenir.
+Analiz GitHub webhook'u ile ya da (gelistirmede) elle tetiklenir.
+
+### GitHub webhook'u
+
+`POST /api/v1/webhooks/github`: PR acildiginda, yeniden acildiginda, yeni commit geldiginde ve
+taslaktan cikarildiginda diff GitHub'dan cekilir, analiz edilir ve PR'a satir yorumlu bir inceleme
+yazilir. Imzasi (`X-Hub-Signature-256`) dogrulanmayan istek reddedilir. Taslak PR'lar atlanir.
+Analiz sirasinda PR'a yeni commit gelirse eski sonuc yorum olarak yazilmaz.
+
+Kurulum:
+
+1. `copy .env.example .env`, ardindan `GITHUB_TOKEN` ve `GITHUB_WEBHOOK_SECRET` degerlerini yazin.
+2. Repoda **Settings > Webhooks > Add webhook**: Content type `application/json`, ayni secret,
+   yalnizca **Pull requests** olayi.
+3. GitHub `localhost`'a ulasamaz; adresi bir tunel ile bu uc noktaya yonlendirin.
+
+Kuyruk bellekte tutulur: uygulama kapanirsa bekleyen analizler kaybolur, GitHub'dan
+webhook'u yeniden gondermek (Redeliver) gerekir.
+
+### Uc noktalar
 
 | Uc nokta | Aciklama |
 |---|---|
@@ -114,3 +133,5 @@ Yeni ozellikleri feature bazli paketler halinde ekleyin (`com.devlens.backend.re
 | `AI_SERVICE_URL` | `http://localhost:8000` |
 | `AI_PROVIDER` | `gemini` |
 | `AI_READ_TIMEOUT` | `120s` |
+| `GITHUB_TOKEN` | bos (yorum yazilamaz) |
+| `GITHUB_WEBHOOK_SECRET` | bos (webhook reddedilir) |

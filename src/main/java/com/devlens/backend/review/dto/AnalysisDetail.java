@@ -23,6 +23,7 @@ public record AnalysisDetail(
         String errorCode,
         String errorMessage,
         Instant createdAt,
+        String reviewUrl,
         List<FindingView> findings,
         List<SkippedFileView> skippedFiles) {
 
@@ -65,6 +66,7 @@ public record AnalysisDetail(
                 analysis.getErrorCode(),
                 analysis.getErrorMessage(),
                 analysis.getCreatedAt(),
+                analysis.getReviewUrl(),
                 analysis.getFindings().stream().map(FindingView::from).toList(),
                 analysis.getSkippedFiles().stream()
                         .map(file -> new SkippedFileView(file.getPath(), file.getReason()))

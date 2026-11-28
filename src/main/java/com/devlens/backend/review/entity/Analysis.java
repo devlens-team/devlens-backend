@@ -73,6 +73,9 @@ public class Analysis {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    @Column(name = "review_url")
+    private String reviewUrl;
+
     @OneToMany(mappedBy = "analysis", cascade = CascadeType.ALL, orphanRemoval = true)
     @OrderBy("filePath, lineStart")
     private List<Finding> findings = new ArrayList<>();
@@ -91,6 +94,10 @@ public class Analysis {
         this.status = status;
         // PostgreSQL mikrosaniye saklar; yazilan ve okunan deger ayni olsun.
         this.createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+    }
+
+    public void reviewPosted(String url) {
+        this.reviewUrl = url;
     }
 
     public static Analysis completed(String repo, int prNumber, String headSha, String provider,

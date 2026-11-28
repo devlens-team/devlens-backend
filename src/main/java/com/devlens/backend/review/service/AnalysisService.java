@@ -9,6 +9,7 @@ import com.devlens.backend.review.dto.AnalysisDetail;
 import com.devlens.backend.review.dto.AnalysisSummary;
 import com.devlens.backend.review.dto.CreateAnalysisRequest;
 import com.devlens.backend.review.entity.Analysis;
+import com.devlens.backend.review.entity.SkippedFile;
 import com.devlens.backend.review.repository.AnalysisRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,6 +17,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -36,19 +38,41 @@ public class AnalysisService {
      * Bilerek @Transactional degil: AI cagrisi uzun surer, bu sirada veritabani baglantisi tutulmaz.
      */
     public AnalysisDetail create(CreateAnalysisRequest input) {
+        return create(input, List.of());
+    }
+
+    /** notSent: AI servisine hic gonderilmeyen dosyalar; sonuca atlanan dosya olarak eklenir. */
+    public AnalysisDetail create(CreateAnalysisRequest input, List<SkippedFile> notSent) {
         AiContract.AnalyzeRequest request = toAiRequest(input);
         Analysis analysis;
         try {
             AnalyzeResponseValidator.Result result = validator.validate(request, aiClient.analyze(request));
+            List<SkippedFile> skipped = new ArrayList<>(result.skippedFiles());
+            skipped.addAll(notSent);
             analysis = Analysis.completed(request.repo(), request.prNumber(), request.headSha(),
                     request.provider(), request.promptVersion(), result.model(), result.inputTokens(),
-                    result.outputTokens(), result.latencyMs(), result.findings(), result.skippedFiles());
+                    result.outputTokens(), result.latencyMs(), result.findings(), skipped);
         } catch (AiServiceException e) {
             log.warn("Analiz basarisiz: {} PR #{} ({})", request.repo(), request.prNumber(), e.getCode(), e);
             analysis = Analysis.failed(request.repo(), request.prNumber(), request.headSha(),
                     request.provider(), request.promptVersion(), e.getCode(), e.getMessage());
         }
         return AnalysisDetail.from(repository.save(analysis));
+    }
+
+    /** AI servisine ulasmadan once olusan hata (ornegin GitHub'dan diff alinamadi). */
+    public void recordFailure(String repo, int prNumber, String headSha, String errorCode, String errorMessage) {
+        repository.save(Analysis.failed(repo, prNumber, headSha, aiProperties.provider(),
+                aiProperties.promptVersion(), errorCode, errorMessage));
+    }
+
+    public boolean isAlreadyReviewed(String repo, int prNumber, String headSha) {
+        return repository.existsByRepoAndPrNumberAndHeadShaAndReviewUrlIsNotNull(repo, prNumber, headSha);
+    }
+
+    @Transactional
+    public void markReviewPosted(UUID id, String reviewUrl) {
+        repository.findById(id).ifPresent(analysis -> analysis.reviewPosted(reviewUrl));
     }
 
     /** En yeni analizler once. */
