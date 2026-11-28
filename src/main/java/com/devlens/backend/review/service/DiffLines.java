@@ -1,5 +1,7 @@
 package com.devlens.backend.review.service;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.NavigableSet;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
@@ -16,6 +18,14 @@ final class DiffLines {
 
     static NavigableSet<Integer> newFileLineNumbers(String patch) {
         NavigableSet<Integer> numbers = new TreeSet<>();
+        hunks(patch).forEach(numbers::addAll);
+        return numbers;
+    }
+
+    /** Her hunk icin ayri kume. GitHub'da cok satirli bir yorum tek hunk icinde kalmalidir. */
+    static List<NavigableSet<Integer>> hunks(String patch) {
+        List<NavigableSet<Integer>> hunks = new ArrayList<>();
+        NavigableSet<Integer> current = new TreeSet<>();
         int oldLeft = 0;
         int newLeft = 0;
         int number = 0;
@@ -27,6 +37,8 @@ final class DiffLines {
                     oldLeft = count(header.group(1));
                     number = Integer.parseInt(header.group(2));
                     newLeft = count(header.group(3));
+                    current = new TreeSet<>();
+                    hunks.add(current);
                 }
                 continue;
             }
@@ -42,10 +54,10 @@ final class DiffLines {
             if (marker != '+') {
                 oldLeft--;
             }
-            numbers.add(number++);
+            current.add(number++);
             newLeft--;
         }
-        return numbers;
+        return hunks;
     }
 
     private static int count(String value) {
