@@ -12,7 +12,10 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -133,12 +136,81 @@ class GitHubClientTest {
         assertThat(properties("gizli-token").toString()).doesNotContain("gizli-token", "gizli-secret");
     }
 
+    @Test
+    void usesInstallationTokenWhenAppIsConfigured() {
+        handler = uri -> switch (uri.getPath()) {
+            case "/repos/owner/repo/installation" -> new Reply(200, "{\"id\":42,\"account\":{}}");
+            case "/app/installations/42/access_tokens" -> new Reply(201,
+                    "{\"token\":\"ghs_kurulum\",\"expires_at\":\"" + NOW.plus(Duration.ofHours(1)) + "\"}");
+            default -> new Reply(200, "{\"head\":{\"sha\":\"abc1234\"}}");
+        };
+
+        GitHubClient client = appClient(NOW);
+        client.getPullRequest("owner/repo", 7);
+        client.getPullRequest("owner/repo", 8);
+
+        assertThat(received).extracting(r -> r.uri().getPath()).containsExactly(
+                "/repos/owner/repo/installation",
+                "/app/installations/42/access_tokens",
+                "/repos/owner/repo/pulls/7",
+                "/repos/owner/repo/pulls/8");
+        // Kurulum ve token istekleri App JWT'si ile, PR istekleri kurulum token'i ile gider.
+        assertThat(received.get(0).authorization()).startsWith("Bearer ey");
+        assertThat(received.get(1).method()).isEqualTo("POST");
+        assertThat(received.get(1).authorization()).startsWith("Bearer ey");
+        assertThat(received.get(2).authorization()).isEqualTo("Bearer ghs_kurulum");
+        assertThat(received.get(3).authorization()).isEqualTo("Bearer ghs_kurulum");
+    }
+
+    @Test
+    void renewsInstallationTokenBeforeItExpires() {
+        handler = uri -> switch (uri.getPath()) {
+            case "/repos/owner/repo/installation" -> new Reply(200, "{\"id\":42}");
+            case "/app/installations/42/access_tokens" -> new Reply(201,
+                    "{\"token\":\"ghs_kurulum\",\"expires_at\":\"" + NOW.plus(Duration.ofMinutes(4)) + "\"}");
+            default -> new Reply(200, "{\"head\":{\"sha\":\"abc1234\"}}");
+        };
+
+        GitHubClient client = appClient(NOW);
+        client.getPullRequest("owner/repo", 7);
+        client.getPullRequest("owner/repo", 7);
+
+        assertThat(received).extracting(r -> r.uri().getPath())
+                .filteredOn(path -> path.endsWith("/access_tokens")).hasSize(2);
+    }
+
+    @Test
+    void explainsWhenAppIsNotInstalled() {
+        handler = uri -> new Reply(404, "{\"message\":\"Not Found\"}");
+
+        GitHubException failure = catchThrowableOfType(GitHubException.class,
+                () -> appClient(NOW).getPullRequest("owner/repo", 1));
+
+        assertThat(failure.getMessage()).contains("kurulu degil");
+        assertThat(failure.getStatus()).isEqualTo(404);
+    }
+
+    @Test
+    void appTakesPrecedenceOverPersonalToken() {
+        assertThat(appClient(NOW).authMode()).startsWith("github-app");
+        assertThat(client("tok").authMode()).isEqualTo("personal-token");
+        assertThat(client("").authMode()).isEqualTo("none");
+    }
+
+    private static final Instant NOW = Instant.parse("2026-11-29T12:00:00Z");
+
+    private GitHubClient appClient(Instant now) {
+        Clock clock = Clock.fixed(now, ZoneOffset.UTC);
+        GitHubAppAuth auth = new GitHubAppAuth(12345, GitHubAppAuthTest.KEYS.getPrivate(), clock);
+        return GitHubClient.create(RestClient.builder(), properties("tok"), auth, clock);
+    }
+
     private GitHubClient client(String token) {
         return GitHubClient.create(RestClient.builder(), properties(token));
     }
 
     private GitHubProperties properties(String token) {
         return new GitHubProperties(URI.create("http://127.0.0.1:" + server.getAddress().getPort()), token,
-                "gizli-secret", Duration.ofSeconds(2), Duration.ofSeconds(5));
+                "gizli-secret", Duration.ofSeconds(2), Duration.ofSeconds(5), null, null);
     }
 }

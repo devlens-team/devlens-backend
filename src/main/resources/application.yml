@@ -44,6 +44,9 @@ app:
     api-url: https://api.github.com
     token: ${GITHUB_TOKEN:}
     webhook-secret: ${GITHUB_WEBHOOK_SECRET:}
+    # Ikisi de doluysa GITHUB_TOKEN yerine GitHub App kullanilir.
+    app-id: ${GITHUB_APP_ID:}
+    app-private-key-path: ${GITHUB_APP_PRIVATE_KEY_PATH:}
     connect-timeout: 10s
     read-timeout: 30s
 

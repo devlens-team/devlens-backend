@@ -9,8 +9,14 @@ import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.net.http.HttpClient;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public class GitHubClient {
@@ -19,16 +25,36 @@ public class GitHubClient {
     private static final int PAGE_SIZE = 100;
     /** GitHub bir PR icin en fazla 3000 dosya listeler. */
     private static final int MAX_PAGES = 30;
+    /** Installation token 1 saat gecerlidir; bitmesine bu kadar kala yenisi alinir. */
+    static final Duration TOKEN_REFRESH_MARGIN = Duration.ofMinutes(5);
 
     private final RestClient restClient;
     private final GitHubProperties properties;
+    /** null ise App ayarli degil, kisisel token (varsa) kullanilir. */
+    private final GitHubAppAuth appAuth;
+    private final Clock clock;
 
-    private GitHubClient(RestClient restClient, GitHubProperties properties) {
+    /** "owner/repo" -> App'in o repodaki kurulum kimligi. */
+    private final Map<String, Long> installationIds = new ConcurrentHashMap<>();
+    private final Map<Long, InstallationToken> tokens = new ConcurrentHashMap<>();
+
+    private record InstallationToken(String value, Instant expiresAt) {
+    }
+
+    private GitHubClient(RestClient restClient, GitHubProperties properties, GitHubAppAuth appAuth, Clock clock) {
         this.restClient = restClient;
         this.properties = properties;
+        this.appAuth = appAuth;
+        this.clock = clock;
     }
 
     public static GitHubClient create(RestClient.Builder builder, GitHubProperties properties) {
+        Clock clock = Clock.systemUTC();
+        return create(builder, properties, GitHubAppAuth.fromProperties(properties, clock), clock);
+    }
+
+    static GitHubClient create(RestClient.Builder builder, GitHubProperties properties,
+                               GitHubAppAuth appAuth, Clock clock) {
         HttpClient httpClient = HttpClient.newBuilder()
                 .connectTimeout(properties.connectTimeout())
                 .build();
@@ -40,16 +66,23 @@ public class GitHubClient {
                 .defaultHeader(HttpHeaders.ACCEPT, "application/vnd.github+json")
                 .defaultHeader(HttpHeaders.USER_AGENT, "devlens-backend")
                 .defaultHeader("X-GitHub-Api-Version", "2022-11-28");
-        if (properties.hasToken()) {
-            builder.defaultHeader(HttpHeaders.AUTHORIZATION, "Bearer " + properties.token().strip());
+        return new GitHubClient(builder.build(), properties, appAuth, clock);
+    }
+
+    /** Loglarda hangi kimligin kullanildigini gostermek icin. */
+    public String authMode() {
+        if (appAuth != null) {
+            return "github-app (id " + appAuth.appId() + ")";
         }
-        return new GitHubClient(builder.build(), properties);
+        return properties.hasToken() ? "personal-token" : "none";
     }
 
     public GitHubApi.PullRequest getPullRequest(String repo, int number) {
         RepoName name = RepoName.parse(repo);
+        String authorization = authorization(name);
         GitHubApi.PullRequest pullRequest = call("PR bilgisi alinamadi", () -> restClient.get()
                 .uri(PULL, name.owner(), name.repo(), number)
+                .headers(headers -> setAuthorization(headers, authorization))
                 .retrieve()
                 .body(GitHubApi.PullRequest.class));
         if (pullRequest == null || pullRequest.head() == null || pullRequest.head().sha() == null) {
@@ -60,12 +93,14 @@ public class GitHubClient {
 
     public List<GitHubApi.ChangedFile> listFiles(String repo, int number) {
         RepoName name = RepoName.parse(repo);
+        String authorization = authorization(name);
         List<GitHubApi.ChangedFile> files = new ArrayList<>();
         for (int page = 1; page <= MAX_PAGES; page++) {
             int current = page;
             List<GitHubApi.ChangedFile> batch = call("PR dosyalari alinamadi", () -> restClient.get()
                     .uri(PULL + "/files?per_page={size}&page={page}",
                             name.owner(), name.repo(), number, PAGE_SIZE, current)
+                    .headers(headers -> setAuthorization(headers, authorization))
                     .retrieve()
                     .body(new ParameterizedTypeReference<List<GitHubApi.ChangedFile>>() {
                     }));
@@ -82,12 +117,14 @@ public class GitHubClient {
 
     /** PR'a satir yorumlu bir inceleme yazar ve adresini dondurur. */
     public String createReview(String repo, int number, GitHubApi.Review review) {
-        if (!properties.hasToken()) {
-            throw new GitHubException("GITHUB_TOKEN tanimli degil, yorum yazilamaz");
+        if (appAuth == null && !properties.hasToken()) {
+            throw new GitHubException("GitHub App ya da GITHUB_TOKEN tanimli degil, yorum yazilamaz");
         }
         RepoName name = RepoName.parse(repo);
+        String authorization = authorization(name);
         GitHubApi.CreatedReview created = call("PR yorumu yazilamadi", () -> restClient.post()
                 .uri(PULL + "/reviews", name.owner(), name.repo(), number)
+                .headers(headers -> setAuthorization(headers, authorization))
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(review)
                 .retrieve()
@@ -96,6 +133,78 @@ public class GitHubClient {
             throw new GitHubException("GitHub inceleme yaniti eksik");
         }
         return created.htmlUrl();
+    }
+
+    /** Istegin Authorization degeri; kimlik yoksa null. */
+    private String authorization(RepoName name) {
+        if (appAuth != null) {
+            return "Bearer " + installationToken(name);
+        }
+        return properties.hasToken() ? "Bearer " + properties.token().strip() : null;
+    }
+
+    private static void setAuthorization(HttpHeaders headers, String authorization) {
+        if (authorization != null) {
+            headers.set(HttpHeaders.AUTHORIZATION, authorization);
+        }
+    }
+
+    /**
+     * App JWT ile repoya ait kurulumu bulur, o kuruluma ozel kisa omurlu token alir.
+     * Token yalnizca kullanicinin App'e izin verdigi repolarda gecerlidir.
+     */
+    private String installationToken(RepoName name) {
+        long installationId = installationIds.computeIfAbsent(name.fullName(), key -> findInstallation(name));
+        InstallationToken cached = tokens.get(installationId);
+        if (cached != null && clock.instant().isBefore(cached.expiresAt().minus(TOKEN_REFRESH_MARGIN))) {
+            return cached.value();
+        }
+        try {
+            InstallationToken fresh = requestToken(installationId);
+            tokens.put(installationId, fresh);
+            return fresh.value();
+        } catch (GitHubException e) {
+            // App kaldirilip yeniden kurulduysa kurulum kimligi degismistir; sonraki istek yeniden arar.
+            installationIds.remove(name.fullName());
+            tokens.remove(installationId);
+            throw e;
+        }
+    }
+
+    private long findInstallation(RepoName name) {
+        GitHubApi.Installation installation;
+        try {
+            installation = call("GitHub App kurulumu bulunamadi", () -> restClient.get()
+                    .uri("/repos/{owner}/{repo}/installation", name.owner(), name.repo())
+                    .headers(headers -> setAuthorization(headers, "Bearer " + appAuth.createJwt()))
+                    .retrieve()
+                    .body(GitHubApi.Installation.class));
+        } catch (GitHubException e) {
+            if (e.getStatus() == 404) {
+                throw new GitHubException("DevLens GitHub App bu repoya kurulu degil", 404, e);
+            }
+            throw e;
+        }
+        if (installation == null || installation.id() == null) {
+            throw new GitHubException("GitHub kurulum yaniti eksik");
+        }
+        return installation.id();
+    }
+
+    private InstallationToken requestToken(long installationId) {
+        GitHubApi.AccessToken token = call("Installation token alinamadi", () -> restClient.post()
+                .uri("/app/installations/{id}/access_tokens", installationId)
+                .headers(headers -> setAuthorization(headers, "Bearer " + appAuth.createJwt()))
+                .retrieve()
+                .body(GitHubApi.AccessToken.class));
+        if (token == null || token.token() == null || token.expiresAt() == null) {
+            throw new GitHubException("GitHub token yaniti eksik");
+        }
+        try {
+            return new InstallationToken(token.token(), Instant.parse(token.expiresAt()));
+        } catch (DateTimeParseException e) {
+            throw new GitHubException("GitHub token yaniti okunamadi");
+        }
     }
 
     private static <T> T call(String failure, Supplier<T> request) {
@@ -117,6 +226,10 @@ public class GitHubClient {
                 throw new GitHubException("Gecersiz repo adi");
             }
             return new RepoName(parts[0], parts[1]);
+        }
+
+        String fullName() {
+            return owner + "/" + repo;
         }
 
         private static boolean valid(String part) {
