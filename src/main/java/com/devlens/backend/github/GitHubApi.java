@@ -53,4 +53,21 @@ public final class GitHubApi {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record CreatedReview(String htmlUrl) {
     }
+
+    /** GET /repos/{owner}/{repo}/installation */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Installation(Long id) {
+    }
+
+    /** POST /app/installations/{id}/access_tokens; expiresAt ISO-8601 (or. 2026-11-29T12:00:00Z). */
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record AccessToken(String token, String expiresAt) {
+
+        /** Token loglara dusmesin. */
+        @Override
+        public String toString() {
+            return "AccessToken[expiresAt=" + expiresAt + "]";
+        }
+    }
 }

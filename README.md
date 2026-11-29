@@ -40,11 +40,30 @@ taslaktan cikarildiginda diff GitHub'dan cekilir, analiz edilir ve PR'a satir yo
 yazilir. Imzasi (`X-Hub-Signature-256`) dogrulanmayan istek reddedilir. Taslak PR'lar atlanir.
 Analiz sirasinda PR'a yeni commit gelirse eski sonuc yorum olarak yazilmaz.
 
+Kimlik iki yoldan biriyle verilir; ikisi de ayarliysa **GitHub App** kullanilir. Uygulama acilirken
+hangisinin secildigini loga yazar (`GitHub kimligi: ...`).
+
+| | GitHub App (onerilen) | Kisisel token |
+|---|---|---|
+| Yorumu kim yazar | `<app-adi>[bot]` | Token sahibi |
+| Hangi repolar | App'in kuruldugu repolar | Token'in izin verdigi repolar |
+| `.env` | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_PATH` | `GITHUB_TOKEN` |
+
+GitHub App ile backend her repo icin once App JWT'si (private key ile imzali, 9 dk) uretir, onunla
+o reponun kurulumunu bulur ve kuruluma ozel 1 saatlik **installation token** alir. Token bellekte
+tutulur, bitmesine 5 dakika kala yenilenir.
+
+GitHub App olusturma (bir kez): Organizasyon **Settings > Developer settings > GitHub Apps > New
+GitHub App**. Izinler: *Pull requests* read and write, *Contents* read, *Metadata* read. Olay:
+*Pull request*. Webhook URL'si tunel adresi, secret `GITHUB_WEBHOOK_SECRET` ile ayni. Olusturduktan
+sonra **Generate a private key** ile `.pem` indirin, repo disinda bir klasore koyun ve App'i
+**Install App** ile test reposuna kurun.
+
 Kurulum:
 
-1. `copy .env.example .env`, ardindan `GITHUB_TOKEN` ve `GITHUB_WEBHOOK_SECRET` degerlerini yazin.
-2. Repoda **Settings > Webhooks > Add webhook**: Content type `application/json`, ayni secret,
-   yalnizca **Pull requests** olayi.
+1. `copy .env.example .env`, ardindan GitHub App (ya da `GITHUB_TOKEN`) ve `GITHUB_WEBHOOK_SECRET` degerlerini yazin.
+2. Yalnizca kisisel token ile: repoda **Settings > Webhooks > Add webhook**: Content type
+   `application/json`, ayni secret, yalnizca **Pull requests** olayi. (App'te webhook App ayarindadir.)
 3. GitHub `localhost`'a ulasamaz; adresi bir tunel ile bu uc noktaya yonlendirin.
 
 Kuyruk bellekte tutulur: uygulama kapanirsa bekleyen analizler kaybolur, GitHub'dan
