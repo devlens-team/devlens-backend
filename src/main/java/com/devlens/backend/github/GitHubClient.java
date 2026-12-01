@@ -155,6 +155,16 @@ public class GitHubClient {
      */
     private String installationToken(RepoName name) {
         long installationId = installationIds.computeIfAbsent(name.fullName(), key -> findInstallation(name));
+        try {
+            return tokenFor(installationId);
+        } catch (GitHubException e) {
+            // App kaldirilip yeniden kurulduysa kurulum kimligi degismistir; sonraki istek yeniden arar.
+            installationIds.remove(name.fullName());
+            throw e;
+        }
+    }
+
+    private String tokenFor(long installationId) {
         InstallationToken cached = tokens.get(installationId);
         if (cached != null && clock.instant().isBefore(cached.expiresAt().minus(TOKEN_REFRESH_MARGIN))) {
             return cached.value();
@@ -164,10 +174,79 @@ public class GitHubClient {
             tokens.put(installationId, fresh);
             return fresh.value();
         } catch (GitHubException e) {
-            // App kaldirilip yeniden kurulduysa kurulum kimligi degismistir; sonraki istek yeniden arar.
-            installationIds.remove(name.fullName());
             tokens.remove(installationId);
             throw e;
+        }
+    }
+
+    /** GitHub App ayarli mi; degilse kurulum bilgisi verilemez. */
+    public boolean hasApp() {
+        return appAuth != null;
+    }
+
+    /** App'in kendisi (slug, adres). App ayarli olmalidir. */
+    public GitHubApi.App getApp() {
+        requireApp();
+        GitHubApi.App app = call("GitHub App bilgisi alinamadi", () -> restClient.get()
+                .uri("/app")
+                .headers(headers -> setAuthorization(headers, "Bearer " + appAuth.createJwt()))
+                .retrieve()
+                .body(GitHubApi.App.class));
+        if (app == null || app.slug() == null) {
+            throw new GitHubException("GitHub App yaniti eksik");
+        }
+        return app;
+    }
+
+    /** App'in kuruldugu hesaplarin izin verdigi butun repolar. App ayarli olmalidir. */
+    public List<GitHubApi.Repository> listInstalledRepositories() {
+        requireApp();
+        List<GitHubApi.Installation> installations = new ArrayList<>();
+        for (int page = 1; page <= MAX_PAGES; page++) {
+            int current = page;
+            List<GitHubApi.Installation> batch = call("GitHub App kurulumlari alinamadi", () -> restClient.get()
+                    .uri("/app/installations?per_page={size}&page={page}", PAGE_SIZE, current)
+                    .headers(headers -> setAuthorization(headers, "Bearer " + appAuth.createJwt()))
+                    .retrieve()
+                    .body(new ParameterizedTypeReference<List<GitHubApi.Installation>>() {
+                    }));
+            if (batch == null) {
+                break;
+            }
+            installations.addAll(batch);
+            if (batch.size() < PAGE_SIZE) {
+                break;
+            }
+        }
+
+        List<GitHubApi.Repository> repositories = new ArrayList<>();
+        for (GitHubApi.Installation installation : installations) {
+            if (installation.id() == null) {
+                continue;
+            }
+            String authorization = "Bearer " + tokenFor(installation.id());
+            for (int page = 1; page <= MAX_PAGES; page++) {
+                int current = page;
+                GitHubApi.InstallationRepositories batch = call("Kurulu repolar alinamadi", () -> restClient.get()
+                        .uri("/installation/repositories?per_page={size}&page={page}", PAGE_SIZE, current)
+                        .headers(headers -> setAuthorization(headers, authorization))
+                        .retrieve()
+                        .body(GitHubApi.InstallationRepositories.class));
+                if (batch == null || batch.repositories() == null) {
+                    break;
+                }
+                repositories.addAll(batch.repositories());
+                if (batch.repositories().size() < PAGE_SIZE) {
+                    break;
+                }
+            }
+        }
+        return repositories;
+    }
+
+    private void requireApp() {
+        if (appAuth == null) {
+            throw new GitHubException("GitHub App ayarli degil");
         }
     }
 

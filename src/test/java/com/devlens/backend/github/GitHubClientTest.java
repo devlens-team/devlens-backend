@@ -202,6 +202,44 @@ class GitHubClientTest {
         assertThat(client("").authMode()).isEqualTo("none");
     }
 
+    @Test
+    void readsAppAndRepositoriesOfEveryInstallation() {
+        handler = uri -> switch (uri.getPath()) {
+            case "/app" -> new Reply(200,
+                    "{\"slug\":\"devlens-dev\",\"html_url\":\"https://github.com/apps/devlens-dev\"}");
+            case "/app/installations" -> new Reply(200,
+                    "[{\"id\":1,\"account\":{\"login\":\"takim\"}},{\"id\":2,\"account\":{\"login\":\"kisi\"}}]");
+            case "/app/installations/1/access_tokens" -> new Reply(201,
+                    "{\"token\":\"ghs_bir\",\"expires_at\":\"" + NOW.plus(Duration.ofHours(1)) + "\"}");
+            case "/app/installations/2/access_tokens" -> new Reply(201,
+                    "{\"token\":\"ghs_iki\",\"expires_at\":\"" + NOW.plus(Duration.ofHours(1)) + "\"}");
+            case "/installation/repositories" -> new Reply(200, """
+                    {"total_count":1,"repositories":[{"full_name":"takim/a","private":true,"html_url":"https://github.com/takim/a"}]}
+                    """);
+            default -> new Reply(404, "{}");
+        };
+
+        GitHubClient client = appClient(NOW);
+        GitHubApi.App app = client.getApp();
+        List<GitHubApi.Repository> repositories = client.listInstalledRepositories();
+
+        assertThat(app.slug()).isEqualTo("devlens-dev");
+        assertThat(app.htmlUrl()).isEqualTo("https://github.com/apps/devlens-dev");
+        assertThat(repositories).hasSize(2);
+        assertThat(repositories.getFirst().fullName()).isEqualTo("takim/a");
+        assertThat(repositories.getFirst().isPrivate()).isTrue();
+        // Her kurulumun repolari kendi token'i ile istenir.
+        assertThat(received).filteredOn(r -> r.uri().getPath().equals("/installation/repositories"))
+                .extracting(Received::authorization).containsExactly("Bearer ghs_bir", "Bearer ghs_iki");
+    }
+
+    @Test
+    void refusesInstallationListWithoutApp() {
+        assertThat(client("tok").hasApp()).isFalse();
+        assertThat(catchThrowableOfType(GitHubException.class, () -> client("tok").listInstalledRepositories()))
+                .hasMessageContaining("ayarli degil");
+    }
+
     private static final Instant NOW = Instant.parse("2026-11-29T12:00:00Z");
 
     private GitHubClient appClient(Instant now) {

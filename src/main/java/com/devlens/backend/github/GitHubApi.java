@@ -2,6 +2,7 @@ package com.devlens.backend.github;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
@@ -59,9 +60,26 @@ public final class GitHubApi {
     public record CreatedReview(String htmlUrl) {
     }
 
-    /** GET /repos/{owner}/{repo}/installation */
+    /** GET /repos/{owner}/{repo}/installation ve GET /app/installations */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Installation(Long id) {
+    public record Installation(Long id, User account) {
+    }
+
+    /** GET /app: App'in kendisi. slug kurulum adresinde kullanilir. */
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record App(String slug, String htmlUrl) {
+    }
+
+    /** GET /installation/repositories */
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record InstallationRepositories(Integer totalCount, List<Repository> repositories) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Repository(String fullName, @JsonProperty("private") Boolean isPrivate, String htmlUrl) {
     }
 
     /** POST /app/installations/{id}/access_tokens; expiresAt ISO-8601 (or. 2026-11-29T12:00:00Z). */
