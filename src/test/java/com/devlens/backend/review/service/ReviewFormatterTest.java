@@ -50,7 +50,7 @@ class ReviewFormatterTest {
         GitHubApi.Review review = ReviewFormatter.toReview(analysis(finding(100, 101, "baslik", "e")), PATCHES);
 
         assertThat(review.comments()).isEmpty();
-        assertThat(review.body()).contains("app/db.py", "satir 100-101", "baslik");
+        assertThat(review.body()).contains("app/db.py", "lines 100-101", "baslik");
         assertThat(review.event()).isEqualTo("COMMENT");
         assertThat(review.commitId()).isEqualTo("abcdef1234");
     }
@@ -59,7 +59,7 @@ class ReviewFormatterTest {
     void emptyResultAndSkippedFilesAreReported() {
         GitHubApi.Review review = ReviewFormatter.toReview(analysis(), PATCHES);
 
-        assertThat(review.body()).contains("bulgu yok", "assets/logo.png", "binary", "abcdef1");
+        assertThat(review.body()).contains("No findings", "assets/logo.png", "binary", "abcdef1");
     }
 
     @Test
@@ -96,8 +96,8 @@ class ReviewFormatterTest {
     }
 
     private static AnalysisDetail analysis(AnalysisDetail.FindingView... findings) {
-        return new AnalysisDetail(UUID.randomUUID(), "o/r", 1, "abcdef1234", AnalysisStatus.COMPLETED,
-                "gemini", "review_v1", "model-x", 1, 1, 1, null, null, Instant.now(), null,
+        return new AnalysisDetail(UUID.randomUUID(), "o/r", 1, "abcdef1234", null, null, null,
+                AnalysisStatus.COMPLETED, "gemini", "review_v1", "model-x", 1, 1, 1, null, null, Instant.now(), null,
                 List.of(findings), List.of(new AnalysisDetail.SkippedFileView("assets/logo.png", "binary")));
     }
 }

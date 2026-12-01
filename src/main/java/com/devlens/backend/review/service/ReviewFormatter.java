@@ -60,27 +60,28 @@ final class ReviewFormatter {
     }
 
     private static String body(AnalysisDetail analysis, List<AnalysisDetail.FindingView> listed) {
-        StringBuilder body = new StringBuilder("## DevLens incelemesi\n\n");
+        StringBuilder body = new StringBuilder("## DevLens review\n\n");
         int count = analysis.findings().size();
-        body.append(count == 0 ? "Bu degisiklikte bulgu yok." : count + " bulgu.");
+        body.append(count == 0 ? "No findings in this change."
+                : count + (count == 1 ? " finding." : " findings."));
         body.append("\n\nModel: `").append(analysis.model()).append("` · commit `")
                 .append(analysis.headSha(), 0, Math.min(7, analysis.headSha().length()))
-                .append("`\n\nBu inceleme otomatik uretildi; hatali olabilir.");
+                .append("`\n\nThis review was generated automatically and may be wrong.");
 
         for (AnalysisDetail.FindingView finding : listed) {
             body.append("\n\n---\n\n")
-                    .append(code(finding.file())).append(" satir ").append(finding.lineStart())
+                    .append(code(finding.file())).append(" lines ").append(finding.lineStart())
                     .append('-').append(finding.lineEnd()).append("\n\n")
                     .append(describe(finding));
         }
 
         List<AnalysisDetail.SkippedFileView> skipped = analysis.skippedFiles();
         if (!skipped.isEmpty()) {
-            body.append("\n\n**Analiz edilmeyen dosyalar**\n");
+            body.append("\n\n**Files not reviewed**\n");
             skipped.stream().limit(MAX_LISTED_SKIPPED).forEach(file -> body.append("\n- ")
                     .append(code(file.path())).append(" (").append(file.reason()).append(')'));
             if (skipped.size() > MAX_LISTED_SKIPPED) {
-                body.append("\n- ve ").append(skipped.size() - MAX_LISTED_SKIPPED).append(" dosya daha");
+                body.append("\n- and ").append(skipped.size() - MAX_LISTED_SKIPPED).append(" more files");
             }
         }
         return body.toString();
@@ -91,7 +92,7 @@ final class ReviewFormatter {
         return "**[" + finding.severity() + "] " + text(finding.title()).replace('\n', ' ') + "**\n\n"
                 + text(finding.explanation()) + "\n\n"
                 + fence + "\n" + finding.evidence() + "\n" + fence + "\n\n"
-                + "<sub>" + finding.category() + " · guven " + Math.round(finding.confidence() * 100) + "%</sub>";
+                + "<sub>" + finding.category() + " · confidence " + Math.round(finding.confidence() * 100) + "%</sub>";
     }
 
     /** Kod blogu disinda gosterilecek guvenilmeyen metin. */

@@ -74,8 +74,9 @@ webhook'u yeniden gondermek (Redeliver) gerekir.
 | Uc nokta | Aciklama |
 |---|---|
 | `POST /api/v1/analyses` | Analiz baslatir (**yalnizca `local` profili**) |
-| `GET /api/v1/analyses` | Son 50 analiz |
+| `GET /api/v1/analyses` | Son 50 analiz; her kayitta `findingCount`, `severityCounts`, `categoryCounts`, `model`, `latencyMs`, `errorCode`, `prTitle`, `prAuthor`, `headBranch` |
 | `GET /api/v1/analyses/{id}` | Bulgular ve atlanan dosyalar |
+| `POST /api/v1/analyses/{id}/rerun` | PR'in guncel commit'ini yeniden analiz eder; `202` ve yeni kaydin `id` degeri. Commit'e daha once yorum yazildiysa ikincisi yazilmaz. `409` zaten suruyor, `502` GitHub okunamadi, `422` dosya yok, `503` kuyruk dolu |
 
 Deneme icin once AI servisini calistirin (`devlens-ai` README, sahte mod), sonra:
 
@@ -84,7 +85,31 @@ Invoke-RestMethod http://localhost:8080/api/v1/analyses -Method Post -ContentTyp
   -InFile examples/sample-analysis.json
 ```
 
-AI servisi hata verirse analiz yine kaydedilir: `status` alani `FAILED`, nedeni `errorCode` alanindadir.
+Analiz basladigi anda `status` alani `RUNNING` olan bir kayit olusur ve sonuc gelince guncellenir.
+AI servisi hata verirse `status` `FAILED` olur, nedeni `errorCode` alanindadir. Backend analiz
+surerken kapanirsa kayit bir sonraki acilista `FAILED` (`interrupted`) olarak isaretlenir.
+
+## GitHub ile giris
+
+`GITHUB_OAUTH_CLIENT_ID` ve `GITHUB_OAUTH_CLIENT_SECRET` doluysa analiz uclari yalnizca
+`DEVLENS_ALLOWED_USERS` listesindeki GitHub kullanicilarina acilir. `ping`, saglik uclari ve webhook
+(imzasiyla korunur) oturum istemez. Iki deger bos ise yalnizca `local` profilinde her sey aciktir;
+baska profilde uygulama acilmaz.
+
+Kurulum (mevcut GitHub App kullanilir):
+
+1. App ayarlarinda **Callback URL**: `http://localhost:5173/api/v1/auth/callback`
+2. **Generate a new client secret** ile secret uretin.
+3. `.env` icine `Client ID`, secret ve kullanici adlarini yazin, backend'i yeniden baslatin.
+
+| Uc nokta | Aciklama |
+|---|---|
+| `GET /api/v1/auth/me` | Giris gerekli mi ve kim giris yapmis |
+| `GET /api/v1/auth/login/github` | GitHub'a yonlendirir |
+| `POST /api/v1/auth/logout` | Oturumu kapatir (CSRF token'i ister) |
+
+Oturum bellekte tutulur; backend yeniden baslarsa yeniden giris gerekir. Giris ayarliyken elle
+analiz (`POST /api/v1/analyses`) de oturum ister.
 
 ## Local veritabani (Docker)
 
@@ -151,6 +176,6 @@ Yeni ozellikleri feature bazli paketler halinde ekleyin (`com.devlens.backend.re
 | `SPRING_PROFILES_ACTIVE` | `local` |
 | `AI_SERVICE_URL` | `http://localhost:8000` |
 | `AI_PROVIDER` | `gemini` |
-| `AI_READ_TIMEOUT` | `120s` |
+| `AI_READ_TIMEOUT` | `300s` |
 | `GITHUB_TOKEN` | bos (yorum yazilamaz) |
 | `GITHUB_WEBHOOK_SECRET` | bos (webhook reddedilir) |

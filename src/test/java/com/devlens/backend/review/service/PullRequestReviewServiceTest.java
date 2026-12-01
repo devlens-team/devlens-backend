@@ -6,6 +6,7 @@ import com.devlens.backend.github.GitHubException;
 import com.devlens.backend.review.dto.AnalysisDetail;
 import com.devlens.backend.review.dto.CreateAnalysisRequest;
 import com.devlens.backend.review.entity.AnalysisStatus;
+import com.devlens.backend.review.entity.PullRequestInfo;
 import com.devlens.backend.review.entity.SkippedFile;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -20,6 +21,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,6 +35,7 @@ class PullRequestReviewServiceTest {
 
     private static final String SHA = "abc1234";
     private static final UUID ID = UUID.randomUUID();
+    private static final PullRequestInfo INFO = new PullRequestInfo("Rapor servisi", "yazar", "rapor-dali");
 
     private final GitHubClient gitHub = mock(GitHubClient.class);
     private final AnalysisService analyses = mock(AnalysisService.class);
@@ -52,7 +55,7 @@ class PullRequestReviewServiceTest {
         service.submit("o/r", 1, SHA);
 
         ArgumentCaptor<CreateAnalysisRequest> request = ArgumentCaptor.forClass(CreateAnalysisRequest.class);
-        verify(analyses).create(request.capture(), eq(List.of()));
+        verify(analyses).create(request.capture(), eq(INFO), eq(List.of()));
         assertThat(request.getValue().files())
                 .extracting(CreateAnalysisRequest.File::path, CreateAnalysisRequest.File::status,
                         CreateAnalysisRequest.File::language, CreateAnalysisRequest.File::truncated)
@@ -70,7 +73,7 @@ class PullRequestReviewServiceTest {
         service.submit("o/r", 1, SHA);
 
         verify(gitHub, never()).listFiles(any(), eq(1));
-        verify(analyses, never()).create(any(), anyList());
+        verify(analyses, never()).create(any(), any(), anyList());
     }
 
     @Test
@@ -110,7 +113,17 @@ class PullRequestReviewServiceTest {
 
         service.submit("o/r", 1, SHA);
 
-        verify(analyses).recordFailure("o/r", 1, SHA, "github_error", "bulunamadi");
+        verify(analyses).recordFailure("o/r", 1, SHA, PullRequestInfo.UNKNOWN, "github_error", "bulunamadi");
+    }
+
+    @Test
+    void keepsPullRequestInfoWhenFilesCannotBeRead() {
+        head(SHA);
+        when(gitHub.listFiles("o/r", 1)).thenThrow(new GitHubException("dosyalar alinamadi"));
+
+        service.submit("o/r", 1, SHA);
+
+        verify(analyses).recordFailure("o/r", 1, SHA, INFO, "github_error", "dosyalar alinamadi");
     }
 
     @Test
@@ -143,7 +156,7 @@ class PullRequestReviewServiceTest {
         ArgumentCaptor<CreateAnalysisRequest> request = ArgumentCaptor.forClass(CreateAnalysisRequest.class);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<SkippedFile>> skipped = ArgumentCaptor.forClass(List.class);
-        verify(analyses).create(request.capture(), skipped.capture());
+        verify(analyses).create(request.capture(), eq(INFO), skipped.capture());
         assertThat(request.getValue().files()).hasSize(PullRequestReviewService.MAX_FILES);
         assertThat(skipped.getValue()).extracting(SkippedFile::getPath).containsExactly("f300.py", "f301.py");
     }
@@ -167,12 +180,84 @@ class PullRequestReviewServiceTest {
         assertThat(busy.submit("o/r", 1, SHA)).isEqualTo(PullRequestReviewService.Submission.BUSY);
     }
 
+    @Test
+    void rerunAnalysesTheCurrentCommitAndPostsWhenItHasNoReview() {
+        head(SHA);
+        files(new GitHubApi.ChangedFile("a.py", null, "added", "@@ -0,0 +1 @@\n+a", 1));
+        rerunReturns(AnalysisStatus.COMPLETED);
+        when(gitHub.createReview(eq("o/r"), eq(1), any())).thenReturn("https://review");
+
+        assertThat(service.rerun("o/r", 1)).isEqualTo(ID);
+
+        ArgumentCaptor<CreateAnalysisRequest> request = ArgumentCaptor.forClass(CreateAnalysisRequest.class);
+        verify(analyses).start(request.capture(), eq(INFO));
+        assertThat(request.getValue().headSha()).isEqualTo(SHA);
+        verify(analyses).markReviewPosted(ID, "https://review");
+    }
+
+    @Test
+    void rerunDoesNotCommentTwiceOnTheSameCommit() {
+        head(SHA);
+        files(new GitHubApi.ChangedFile("a.py", null, "added", "@@ -0,0 +1 @@\n+a", 1));
+        rerunReturns(AnalysisStatus.COMPLETED);
+        when(analyses.isAlreadyReviewed("o/r", 1, SHA)).thenReturn(true);
+
+        service.rerun("o/r", 1);
+
+        verify(analyses).complete(any(), anyList());
+        verify(gitHub, never()).createReview(any(), eq(1), any());
+    }
+
+    @Test
+    void rerunReportsGitHubFailureWithoutRecordingAnAnalysis() {
+        when(gitHub.getPullRequest("o/r", 1)).thenThrow(new GitHubException("bulunamadi"));
+
+        assertThatThrownBy(() -> service.rerun("o/r", 1))
+                .isInstanceOfSatisfying(RerunRejectedException.class, e -> assertThat(e.getReason())
+                        .isEqualTo(RerunRejectedException.Reason.GITHUB_UNAVAILABLE));
+
+        verify(analyses, never()).start(any(), any());
+    }
+
+    @Test
+    void rerunIsRefusedWhileTheCommitIsRunningAndFullQueueClosesTheRecord() {
+        head(SHA);
+        files(new GitHubApi.ChangedFile("a.py", null, "added", "@@ -0,0 +1 @@\n+a", 1));
+        rerunReturns(AnalysisStatus.COMPLETED);
+        List<Runnable> queued = new ArrayList<>();
+        PullRequestReviewService waiting = new PullRequestReviewService(gitHub, analyses, queued::add);
+        waiting.rerun("o/r", 1);
+
+        assertThatThrownBy(() -> waiting.rerun("o/r", 1))
+                .isInstanceOfSatisfying(RerunRejectedException.class, e -> assertThat(e.getReason())
+                        .isEqualTo(RerunRejectedException.Reason.ALREADY_RUNNING));
+
+        TaskExecutor full = task -> {
+            throw new TaskRejectedException("dolu");
+        };
+        PullRequestReviewService busy = new PullRequestReviewService(gitHub, analyses, full);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> busy.rerun("o/r", 1))
+                    .isInstanceOfSatisfying(RerunRejectedException.class, e -> assertThat(e.getReason())
+                            .isEqualTo(RerunRejectedException.Reason.BUSY));
+        }
+        verify(analyses, times(2)).abort(any(), eq("busy"), any());
+    }
+
+    private void rerunReturns(AnalysisStatus status) {
+        when(analyses.start(any(), any())).thenReturn(new AnalysisService.Started(ID, null));
+        when(analyses.complete(any(), anyList())).thenReturn(new AnalysisDetail(ID, "o/r", 1, SHA,
+                INFO.title(), INFO.author(), INFO.headBranch(), status, "gemini", "review_v2", "m", 1, 1, 1,
+                null, null, Instant.now(), null, List.of(), List.of()));
+    }
+
     private void head(String sha) {
         when(gitHub.getPullRequest("o/r", 1)).thenReturn(pullRequest(sha));
     }
 
     private static GitHubApi.PullRequest pullRequest(String sha) {
-        return new GitHubApi.PullRequest("open", false, new GitHubApi.Head(sha));
+        return new GitHubApi.PullRequest("open", false, INFO.title(), new GitHubApi.User(INFO.author()),
+                new GitHubApi.Head(sha, INFO.headBranch()));
     }
 
     private void files(GitHubApi.ChangedFile... files) {
@@ -180,7 +265,7 @@ class PullRequestReviewServiceTest {
     }
 
     private void analysisReturns(AnalysisStatus status) {
-        when(analyses.create(any(), anyList())).thenReturn(new AnalysisDetail(ID, "o/r", 1, SHA, status,
-                "gemini", "review_v1", "m", 1, 1, 1, null, null, Instant.now(), null, List.of(), List.of()));
+        when(analyses.create(any(), any(), anyList())).thenReturn(new AnalysisDetail(ID, "o/r", 1, SHA,
+                INFO.title(), INFO.author(), INFO.headBranch(), status, "gemini", "review_v1", "m", 1, 1, 1, null, null, Instant.now(), null, List.of(), List.of()));
     }
 }

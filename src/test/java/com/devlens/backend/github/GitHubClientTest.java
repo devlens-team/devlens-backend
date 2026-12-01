@@ -63,10 +63,15 @@ class GitHubClientTest {
     @Test
     void readsPullRequest() {
         handler = uri -> new Reply(200, """
-                {"number":7,"state":"open","draft":false,"head":{"sha":"abc1234","ref":"x"},"extra":1}
+                {"number":7,"state":"open","draft":false,"title":"Başlık","user":{"login":"yazar","id":5},"head":{"sha":"abc1234","ref":"x"},"extra":1}
                 """);
 
-        assertThat(client("tok").getPullRequest("owner/repo", 7).head().sha()).isEqualTo("abc1234");
+        GitHubApi.PullRequest pullRequest = client("tok").getPullRequest("owner/repo", 7);
+
+        assertThat(pullRequest.head().sha()).isEqualTo("abc1234");
+        assertThat(pullRequest.head().ref()).isEqualTo("x");
+        assertThat(pullRequest.title()).isEqualTo("Başlık");
+        assertThat(pullRequest.user().login()).isEqualTo("yazar");
         assertThat(received.getFirst().uri().getPath()).isEqualTo("/repos/owner/repo/pulls/7");
         assertThat(received.getFirst().authorization()).isEqualTo("Bearer tok");
     }

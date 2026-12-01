@@ -15,8 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 
 /**
- * Elle analiz tetikleme. Kimlik dogrulamasi olmadigi icin yalnizca local profilinde acik.
- * GitHub webhook'u geldiginde asil tetikleyici o olacak.
+ * Elle analiz tetikleme; yalnizca local profilinde acik, gelistirme icindir. GitHub girisi
+ * ayarliysa oturum ve CSRF token'i ister. Asil tetikleyici GitHub webhook'udur.
  */
 @RestController
 @RequestMapping("/api/v1/analyses")

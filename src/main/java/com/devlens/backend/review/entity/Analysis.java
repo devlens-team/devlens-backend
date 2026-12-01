@@ -43,6 +43,15 @@ public class Analysis {
     @Column(name = "head_sha", nullable = false)
     private String headSha;
 
+    @Column(name = "pr_title")
+    private String prTitle;
+
+    @Column(name = "pr_author")
+    private String prAuthor;
+
+    @Column(name = "head_branch")
+    private String headBranch;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private AnalysisStatus status;
@@ -96,31 +105,39 @@ public class Analysis {
         this.createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
+    public void describePullRequest(PullRequestInfo pullRequest) {
+        this.prTitle = pullRequest.title();
+        this.prAuthor = pullRequest.author();
+        this.headBranch = pullRequest.headBranch();
+    }
+
     public void reviewPosted(String url) {
         this.reviewUrl = url;
     }
 
-    public static Analysis completed(String repo, int prNumber, String headSha, String provider,
-                                     String promptVersion, String model, int inputTokens, int outputTokens,
-                                     int latencyMs, List<Finding> findings, List<SkippedFile> skippedFiles) {
-        Analysis analysis = new Analysis(repo, prNumber, headSha, provider, promptVersion, AnalysisStatus.COMPLETED);
-        analysis.model = model;
-        analysis.inputTokens = inputTokens;
-        analysis.outputTokens = outputTokens;
-        analysis.latencyMs = latencyMs;
-        findings.forEach(finding -> {
-            finding.attachTo(analysis);
-            analysis.findings.add(finding);
-        });
-        analysis.skippedFiles.addAll(skippedFiles);
-        return analysis;
+    /** Yeni baslayan analiz; sonuc complete ya da fail ile yazilir. */
+    public static Analysis running(String repo, int prNumber, String headSha, String provider,
+                                   String promptVersion) {
+        return new Analysis(repo, prNumber, headSha, provider, promptVersion, AnalysisStatus.RUNNING);
     }
 
-    public static Analysis failed(String repo, int prNumber, String headSha, String provider,
-                                  String promptVersion, String errorCode, String errorMessage) {
-        Analysis analysis = new Analysis(repo, prNumber, headSha, provider, promptVersion, AnalysisStatus.FAILED);
-        analysis.errorCode = errorCode;
-        analysis.errorMessage = errorMessage;
-        return analysis;
+    public void complete(String model, int inputTokens, int outputTokens, int latencyMs,
+                         List<Finding> findings, List<SkippedFile> skippedFiles) {
+        this.status = AnalysisStatus.COMPLETED;
+        this.model = model;
+        this.inputTokens = inputTokens;
+        this.outputTokens = outputTokens;
+        this.latencyMs = latencyMs;
+        findings.forEach(finding -> {
+            finding.attachTo(this);
+            this.findings.add(finding);
+        });
+        this.skippedFiles.addAll(skippedFiles);
+    }
+
+    public void fail(String errorCode, String errorMessage) {
+        this.status = AnalysisStatus.FAILED;
+        this.errorCode = errorCode;
+        this.errorMessage = errorMessage;
     }
 }
