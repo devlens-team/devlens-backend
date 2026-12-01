@@ -77,6 +77,7 @@ webhook'u yeniden gondermek (Redeliver) gerekir.
 | `GET /api/v1/analyses` | Son 50 analiz; her kayitta `findingCount`, `severityCounts`, `categoryCounts`, `model`, `latencyMs`, `errorCode`, `prTitle`, `prAuthor`, `headBranch` |
 | `GET /api/v1/analyses/{id}` | Bulgular ve atlanan dosyalar |
 | `POST /api/v1/analyses/{id}/rerun` | PR'in guncel commit'ini yeniden analiz eder; `202` ve yeni kaydin `id` degeri. Commit'e daha once yorum yazildiysa ikincisi yazilmaz. `409` zaten suruyor, `502` GitHub okunamadi, `422` dosya yok, `503` kuyruk dolu |
+| `GET /api/v1/github/installations` | GitHub App'in kurulum adresi (`installUrl`) ve App'e izin verilmis repolar (`repositories`: `fullName`, `isPrivate`, `htmlUrl`). 30 sn saklanir. App yoksa `appConfigured: false`, GitHub'a ulasilamazsa `error: "github_error"` |
 
 Deneme icin once AI servisini calistirin (`devlens-ai` README, sahte mod), sonra:
 
