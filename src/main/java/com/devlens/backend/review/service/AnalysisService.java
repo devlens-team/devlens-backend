@@ -9,17 +9,24 @@ import com.devlens.backend.review.dto.AnalysisDetail;
 import com.devlens.backend.review.dto.AnalysisSummary;
 import com.devlens.backend.review.dto.CreateAnalysisRequest;
 import com.devlens.backend.review.entity.Analysis;
+import com.devlens.backend.review.entity.AnalysisStatus;
+import com.devlens.backend.review.entity.PullRequestInfo;
 import com.devlens.backend.review.entity.SkippedFile;
 import com.devlens.backend.review.repository.AnalysisRepository;
+import com.devlens.backend.review.repository.FindingCount;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -32,38 +39,61 @@ public class AnalysisService {
     private final AiProperties aiProperties;
     private final AnalyzeResponseValidator validator;
     private final AnalysisRepository repository;
+    private final TransactionTemplate transaction;
 
     /**
-     * Diff'i AI servisine gonderir ve sonucu kaydeder. AI hatasinda da kayit olusur (status = FAILED).
+     * Analizi RUNNING olarak kaydeder, diff'i AI servisine gonderir ve sonucu ayni kayda yazar.
+     * Hata olursa kayit FAILED olur.
      * Bilerek @Transactional degil: AI cagrisi uzun surer, bu sirada veritabani baglantisi tutulmaz.
      */
     public AnalysisDetail create(CreateAnalysisRequest input) {
-        return create(input, List.of());
+        return create(input, PullRequestInfo.UNKNOWN, List.of());
     }
 
     /** notSent: AI servisine hic gonderilmeyen dosyalar; sonuca atlanan dosya olarak eklenir. */
-    public AnalysisDetail create(CreateAnalysisRequest input, List<SkippedFile> notSent) {
+    public AnalysisDetail create(CreateAnalysisRequest input, PullRequestInfo pullRequest,
+                                 List<SkippedFile> notSent) {
         AiContract.AnalyzeRequest request = toAiRequest(input);
-        Analysis analysis;
+        Analysis started = Analysis.running(request.repo(), request.prNumber(), request.headSha(),
+                request.provider(), request.promptVersion());
+        started.describePullRequest(pullRequest);
+        UUID id = repository.save(started).getId();
         try {
             AnalyzeResponseValidator.Result result = validator.validate(request, aiClient.analyze(request));
             List<SkippedFile> skipped = new ArrayList<>(result.skippedFiles());
             skipped.addAll(notSent);
-            analysis = Analysis.completed(request.repo(), request.prNumber(), request.headSha(),
-                    request.provider(), request.promptVersion(), result.model(), result.inputTokens(),
-                    result.outputTokens(), result.latencyMs(), result.findings(), skipped);
+            return finish(id, analysis -> analysis.complete(result.model(), result.inputTokens(),
+                    result.outputTokens(), result.latencyMs(), result.findings(), skipped));
         } catch (AiServiceException e) {
             log.warn("Analiz basarisiz: {} PR #{} ({})", request.repo(), request.prNumber(), e.getCode(), e);
-            analysis = Analysis.failed(request.repo(), request.prNumber(), request.headSha(),
-                    request.provider(), request.promptVersion(), e.getCode(), e.getMessage());
+            return finish(id, analysis -> analysis.fail(e.getCode(), e.getMessage()));
+        } catch (RuntimeException e) {
+            // Kayit RUNNING durumunda asili kalmasin.
+            finish(id, analysis -> analysis.fail("internal", "Beklenmeyen bir hata olustu"));
+            throw e;
         }
-        return AnalysisDetail.from(repository.save(analysis));
     }
 
     /** AI servisine ulasmadan once olusan hata (ornegin GitHub'dan diff alinamadi). */
-    public void recordFailure(String repo, int prNumber, String headSha, String errorCode, String errorMessage) {
-        repository.save(Analysis.failed(repo, prNumber, headSha, aiProperties.provider(),
-                aiProperties.promptVersion(), errorCode, errorMessage));
+    public void recordFailure(String repo, int prNumber, String headSha, PullRequestInfo pullRequest,
+                              String errorCode, String errorMessage) {
+        Analysis analysis = Analysis.running(repo, prNumber, headSha, aiProperties.provider(),
+                aiProperties.promptVersion());
+        analysis.describePullRequest(pullRequest);
+        analysis.fail(errorCode, errorMessage);
+        repository.save(analysis);
+    }
+
+    /**
+     * Uygulama kapanirken yarim kalan analizleri FAILED yapar; kuyruk bellekte oldugu icin devam
+     * ettirilemezler. Yalnizca acilista cagrilir.
+     */
+    @Transactional
+    public int failInterrupted() {
+        List<Analysis> interrupted = repository.findByStatus(AnalysisStatus.RUNNING);
+        interrupted.forEach(analysis ->
+                analysis.fail("interrupted", "Backend kapandigi icin analiz yarim kaldi"));
+        return interrupted.size();
     }
 
     public boolean isAlreadyReviewed(String repo, int prNumber, String headSha) {
@@ -78,7 +108,15 @@ public class AnalysisService {
     /** En yeni analizler once. */
     @Transactional(readOnly = true)
     public List<AnalysisSummary> list() {
-        return repository.findSummaries(PageRequest.of(0, LIST_LIMIT));
+        List<Analysis> analyses = repository.findAllByOrderByCreatedAtDesc(PageRequest.of(0, LIST_LIMIT));
+        Map<UUID, List<FindingCount>> counts = repository
+                .countFindings(analyses.stream().map(Analysis::getId).toList())
+                .stream()
+                .collect(Collectors.groupingBy(FindingCount::getAnalysisId));
+        return analyses.stream()
+                .map(analysis -> AnalysisSummary.from(analysis,
+                        counts.getOrDefault(analysis.getId(), List.of())))
+                .toList();
     }
 
     @Transactional(readOnly = true)
@@ -86,6 +124,16 @@ public class AnalysisService {
         return repository.findById(id)
                 .map(AnalysisDetail::from)
                 .orElseThrow(() -> new ResourceNotFoundException("Analiz bulunamadi: " + id));
+    }
+
+    private AnalysisDetail finish(UUID id, Consumer<Analysis> outcome) {
+        return transaction.execute(status -> {
+            Analysis analysis = repository.findById(id).orElseThrow();
+            outcome.accept(analysis);
+            // Yeni bulgularin kimligi yanitta dolu olsun.
+            repository.flush();
+            return AnalysisDetail.from(analysis);
+        });
     }
 
     private AiContract.AnalyzeRequest toAiRequest(CreateAnalysisRequest input) {

@@ -35,11 +35,11 @@ app:
   ai:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     provider: ${AI_PROVIDER:gemini}   # gemini | local
-    prompt-version: review_v1
+    prompt-version: review_v2
     connect-timeout: 3s
-    read-timeout: ${AI_READ_TIMEOUT:120s}
+    read-timeout: ${AI_READ_TIMEOUT:300s}   # AI servisi yedek modelleri de dener
     max-attempts: 3                    # yalnizca tekrar denenebilir hatalarda
-    retry-delay: 1s
+    retry-delay: 15s
   github:
     api-url: https://api.github.com
     token: ${GITHUB_TOKEN:}

@@ -14,11 +14,16 @@ public final class GitHubApi {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record PullRequest(String state, Boolean draft, Head head) {
+    public record PullRequest(String state, Boolean draft, String title, User user, Head head) {
+    }
+
+    /** ref: PR'in kaynak dalinin adi. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Head(String sha, String ref) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Head(String sha) {
+    public record User(String login) {
     }
 
     /** patch: binary ya da cok buyuk dosyada GitHub bu alani gondermez. */

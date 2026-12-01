@@ -6,6 +6,7 @@ import com.devlens.backend.github.GitHubException;
 import com.devlens.backend.review.dto.AnalysisDetail;
 import com.devlens.backend.review.dto.CreateAnalysisRequest;
 import com.devlens.backend.review.entity.AnalysisStatus;
+import com.devlens.backend.review.entity.PullRequestInfo;
 import com.devlens.backend.review.entity.SkippedFile;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -82,18 +83,21 @@ public class PullRequestReviewService {
             return;
         }
 
+        PullRequestInfo info = PullRequestInfo.UNKNOWN;
         List<GitHubApi.ChangedFile> changed;
         try {
-            if (!isCurrentHead(repo, prNumber, headSha)) {
+            GitHubApi.PullRequest pullRequest = gitHub.getPullRequest(repo, prNumber);
+            if (!hasHead(pullRequest, headSha)) {
                 log.info("{} PR #{} icin daha yeni bir commit var, eskisi atlandi", repo, prNumber);
                 return;
             }
+            info = toInfo(pullRequest);
             changed = gitHub.listFiles(repo, prNumber).stream()
                     .filter(file -> !"unchanged".equals(file.status()))
                     .toList();
         } catch (GitHubException e) {
             log.warn("{} PR #{}: {}", repo, prNumber, e.getMessage(), e);
-            analysisService.recordFailure(repo, prNumber, headSha, "github_error", e.getMessage());
+            analysisService.recordFailure(repo, prNumber, headSha, info, "github_error", e.getMessage());
             return;
         }
         if (changed.isEmpty()) {
@@ -110,7 +114,7 @@ public class PullRequestReviewService {
                 .toList());
 
         AnalysisDetail analysis = analysisService.create(
-                new CreateAnalysisRequest(repo, prNumber, headSha, files), overLimit);
+                new CreateAnalysisRequest(repo, prNumber, headSha, files), info, overLimit);
         if (analysis.status() != AnalysisStatus.COMPLETED) {
             return;
         }
@@ -122,7 +126,7 @@ public class PullRequestReviewService {
         int prNumber = analysis.prNumber();
         try {
             // Kontrat kurali 2: PR bu arada degistiyse sonuc eskimistir, yazilmaz.
-            if (!isCurrentHead(repo, prNumber, analysis.headSha())) {
+            if (!hasHead(gitHub.getPullRequest(repo, prNumber), analysis.headSha())) {
                 log.info("{} PR #{} analiz sirasinda degisti, yorum yazilmadi", repo, prNumber);
                 return;
             }
@@ -145,8 +149,13 @@ public class PullRequestReviewService {
         }
     }
 
-    private boolean isCurrentHead(String repo, int prNumber, String headSha) {
-        return Objects.equals(gitHub.getPullRequest(repo, prNumber).head().sha(), headSha);
+    private static boolean hasHead(GitHubApi.PullRequest pullRequest, String headSha) {
+        return Objects.equals(pullRequest.head().sha(), headSha);
+    }
+
+    private static PullRequestInfo toInfo(GitHubApi.PullRequest pullRequest) {
+        String author = pullRequest.user() == null ? null : pullRequest.user().login();
+        return new PullRequestInfo(pullRequest.title(), author, pullRequest.head().ref());
     }
 
     private static CreateAnalysisRequest.File toDiffFile(GitHubApi.ChangedFile file) {

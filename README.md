@@ -74,7 +74,7 @@ webhook'u yeniden gondermek (Redeliver) gerekir.
 | Uc nokta | Aciklama |
 |---|---|
 | `POST /api/v1/analyses` | Analiz baslatir (**yalnizca `local` profili**) |
-| `GET /api/v1/analyses` | Son 50 analiz |
+| `GET /api/v1/analyses` | Son 50 analiz; her kayitta `findingCount`, `severityCounts`, `categoryCounts`, `model`, `latencyMs`, `errorCode`, `prTitle`, `prAuthor`, `headBranch` |
 | `GET /api/v1/analyses/{id}` | Bulgular ve atlanan dosyalar |
 
 Deneme icin once AI servisini calistirin (`devlens-ai` README, sahte mod), sonra:
@@ -84,7 +84,9 @@ Invoke-RestMethod http://localhost:8080/api/v1/analyses -Method Post -ContentTyp
   -InFile examples/sample-analysis.json
 ```
 
-AI servisi hata verirse analiz yine kaydedilir: `status` alani `FAILED`, nedeni `errorCode` alanindadir.
+Analiz basladigi anda `status` alani `RUNNING` olan bir kayit olusur ve sonuc gelince guncellenir.
+AI servisi hata verirse `status` `FAILED` olur, nedeni `errorCode` alanindadir. Backend analiz
+surerken kapanirsa kayit bir sonraki acilista `FAILED` (`interrupted`) olarak isaretlenir.
 
 ## Local veritabani (Docker)
 
@@ -151,6 +153,6 @@ Yeni ozellikleri feature bazli paketler halinde ekleyin (`com.devlens.backend.re
 | `SPRING_PROFILES_ACTIVE` | `local` |
 | `AI_SERVICE_URL` | `http://localhost:8000` |
 | `AI_PROVIDER` | `gemini` |
-| `AI_READ_TIMEOUT` | `120s` |
+| `AI_READ_TIMEOUT` | `300s` |
 | `GITHUB_TOKEN` | bos (yorum yazilamaz) |
 | `GITHUB_WEBHOOK_SECRET` | bos (webhook reddedilir) |

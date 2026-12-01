@@ -6,6 +6,7 @@ import com.devlens.backend.github.GitHubException;
 import com.devlens.backend.review.dto.AnalysisDetail;
 import com.devlens.backend.review.dto.CreateAnalysisRequest;
 import com.devlens.backend.review.entity.AnalysisStatus;
+import com.devlens.backend.review.entity.PullRequestInfo;
 import com.devlens.backend.review.entity.SkippedFile;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -33,6 +34,7 @@ class PullRequestReviewServiceTest {
 
     private static final String SHA = "abc1234";
     private static final UUID ID = UUID.randomUUID();
+    private static final PullRequestInfo INFO = new PullRequestInfo("Rapor servisi", "yazar", "rapor-dali");
 
     private final GitHubClient gitHub = mock(GitHubClient.class);
     private final AnalysisService analyses = mock(AnalysisService.class);
@@ -52,7 +54,7 @@ class PullRequestReviewServiceTest {
         service.submit("o/r", 1, SHA);
 
         ArgumentCaptor<CreateAnalysisRequest> request = ArgumentCaptor.forClass(CreateAnalysisRequest.class);
-        verify(analyses).create(request.capture(), eq(List.of()));
+        verify(analyses).create(request.capture(), eq(INFO), eq(List.of()));
         assertThat(request.getValue().files())
                 .extracting(CreateAnalysisRequest.File::path, CreateAnalysisRequest.File::status,
                         CreateAnalysisRequest.File::language, CreateAnalysisRequest.File::truncated)
@@ -70,7 +72,7 @@ class PullRequestReviewServiceTest {
         service.submit("o/r", 1, SHA);
 
         verify(gitHub, never()).listFiles(any(), eq(1));
-        verify(analyses, never()).create(any(), anyList());
+        verify(analyses, never()).create(any(), any(), anyList());
     }
 
     @Test
@@ -110,7 +112,17 @@ class PullRequestReviewServiceTest {
 
         service.submit("o/r", 1, SHA);
 
-        verify(analyses).recordFailure("o/r", 1, SHA, "github_error", "bulunamadi");
+        verify(analyses).recordFailure("o/r", 1, SHA, PullRequestInfo.UNKNOWN, "github_error", "bulunamadi");
+    }
+
+    @Test
+    void keepsPullRequestInfoWhenFilesCannotBeRead() {
+        head(SHA);
+        when(gitHub.listFiles("o/r", 1)).thenThrow(new GitHubException("dosyalar alinamadi"));
+
+        service.submit("o/r", 1, SHA);
+
+        verify(analyses).recordFailure("o/r", 1, SHA, INFO, "github_error", "dosyalar alinamadi");
     }
 
     @Test
@@ -143,7 +155,7 @@ class PullRequestReviewServiceTest {
         ArgumentCaptor<CreateAnalysisRequest> request = ArgumentCaptor.forClass(CreateAnalysisRequest.class);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<SkippedFile>> skipped = ArgumentCaptor.forClass(List.class);
-        verify(analyses).create(request.capture(), skipped.capture());
+        verify(analyses).create(request.capture(), eq(INFO), skipped.capture());
         assertThat(request.getValue().files()).hasSize(PullRequestReviewService.MAX_FILES);
         assertThat(skipped.getValue()).extracting(SkippedFile::getPath).containsExactly("f300.py", "f301.py");
     }
@@ -172,7 +184,8 @@ class PullRequestReviewServiceTest {
     }
 
     private static GitHubApi.PullRequest pullRequest(String sha) {
-        return new GitHubApi.PullRequest("open", false, new GitHubApi.Head(sha));
+        return new GitHubApi.PullRequest("open", false, INFO.title(), new GitHubApi.User(INFO.author()),
+                new GitHubApi.Head(sha, INFO.headBranch()));
     }
 
     private void files(GitHubApi.ChangedFile... files) {
@@ -180,7 +193,7 @@ class PullRequestReviewServiceTest {
     }
 
     private void analysisReturns(AnalysisStatus status) {
-        when(analyses.create(any(), anyList())).thenReturn(new AnalysisDetail(ID, "o/r", 1, SHA, status,
-                "gemini", "review_v1", "m", 1, 1, 1, null, null, Instant.now(), null, List.of(), List.of()));
+        when(analyses.create(any(), any(), anyList())).thenReturn(new AnalysisDetail(ID, "o/r", 1, SHA,
+                INFO.title(), INFO.author(), INFO.headBranch(), status, "gemini", "review_v1", "m", 1, 1, 1, null, null, Instant.now(), null, List.of(), List.of()));
     }
 }
