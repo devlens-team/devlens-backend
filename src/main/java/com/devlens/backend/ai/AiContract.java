@@ -71,6 +71,43 @@ public final class AiContract {
             Usage usage) {
     }
 
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record ContextFile(String path, String content, String role) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record PatchRequest(
+            Finding finding,
+            String headSha,
+            List<ContextFile> fileContents,
+            String provider,
+            String promptVersion) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record Edit(String path, String search, String replace) {
+    }
+
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record NewFile(String path, String content) {
+    }
+
+    /** status: "ok" ya da "no_patch". */
+    @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
+    public record Patch(
+            String findingId,
+            String sourceSha,
+            String status,
+            String reason,
+            List<Edit> edits,
+            List<NewFile> newFiles,
+            String explanation,
+            String model,
+            Usage usage) {
+    }
+
     public record ErrorBody(ErrorDetail error) {
     }
 

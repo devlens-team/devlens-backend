@@ -115,6 +115,29 @@ public class GitHubClient {
         return files;
     }
 
+    /** Dosyanin verilen commit'teki ham icerigi. Dosya yoksa 404 durumlu GitHubException. */
+    public String getFileContent(String repo, String path, String ref) {
+        RepoName name = RepoName.parse(repo);
+        // Suslu parantez URI sablonu sanilir; boyle dosya adlari desteklenmez.
+        if (path.isBlank() || path.startsWith("/") || path.contains("\\") || path.contains("{") || path.contains("}")
+                || java.util.Arrays.asList(path.split("/")).contains("..")) {
+            throw new GitHubException("Gecersiz dosya yolu");
+        }
+        String authorization = authorization(name);
+        String content = call("Dosya icerigi alinamadi", () -> restClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/repos/{owner}/{repo}/contents/")
+                        .path(path)
+                        .queryParam("ref", ref)
+                        .build(name.owner(), name.repo()))
+                .headers(headers -> {
+                    setAuthorization(headers, authorization);
+                    headers.set(HttpHeaders.ACCEPT, "application/vnd.github.raw+json");
+                })
+                .retrieve()
+                .body(String.class));
+        return content == null ? "" : content;
+    }
+
     /** PR'a satir yorumlu bir inceleme yazar ve adresini dondurur. */
     public String createReview(String repo, int number, GitHubApi.Review review) {
         if (appAuth == null && !properties.hasToken()) {

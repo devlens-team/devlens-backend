@@ -14,5 +14,11 @@ public record AiProperties(
         Duration connectTimeout,
         Duration readTimeout,
         int maxAttempts,
-        Duration retryDelay) {
+        Duration retryDelay,
+        String patchPromptVersion) {
+
+    /** Ayar verilmezse AI servisindeki ilk yama prompt'u kullanilir. */
+    public String patchPromptVersion() {
+        return patchPromptVersion == null || patchPromptVersion.isBlank() ? "patch_v1" : patchPromptVersion;
+    }
 }

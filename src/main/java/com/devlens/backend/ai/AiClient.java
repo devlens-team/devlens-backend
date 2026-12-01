@@ -41,10 +41,19 @@ public class AiClient {
 
     /** retryable hatalarda en fazla maxAttempts kez dener. */
     public AiContract.AnalyzeResponse analyze(AiContract.AnalyzeRequest request) {
+        return withRetry(() -> send("/v1/analyze", request, AiContract.AnalyzeResponse.class));
+    }
+
+    /** Bir bulgu icin duzeltme onerisi; retryable hatalarda analiz gibi tekrar dener. */
+    public AiContract.Patch patch(AiContract.PatchRequest request) {
+        return withRetry(() -> send("/v1/patch", request, AiContract.Patch.class));
+    }
+
+    private <T> T withRetry(java.util.function.Supplier<T> call) {
         int attempt = 1;
         while (true) {
             try {
-                return send(request);
+                return call.get();
             } catch (AiServiceException e) {
                 if (!e.isRetryable() || attempt >= properties.maxAttempts()) {
                     throw e;
@@ -57,14 +66,14 @@ public class AiClient {
         }
     }
 
-    private AiContract.AnalyzeResponse send(AiContract.AnalyzeRequest request) {
+    private <T> T send(String path, Object request, Class<T> responseType) {
         try {
-            AiContract.AnalyzeResponse response = restClient.post()
-                    .uri("/v1/analyze")
+            T response = restClient.post()
+                    .uri(path)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(request)
                     .retrieve()
-                    .body(AiContract.AnalyzeResponse.class);
+                    .body(responseType);
             if (response == null) {
                 throw new AiServiceException("invalid_response", "AI servisi bos yanit dondurdu", false);
             }

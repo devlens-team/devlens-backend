@@ -90,6 +90,24 @@ Analiz basladigi anda `status` alani `RUNNING` olan bir kayit olusur ve sonuc ge
 AI servisi hata verirse `status` `FAILED` olur, nedeni `errorCode` alanindadir. Backend analiz
 surerken kapanirsa kayit bir sonraki acilista `FAILED` (`interrupted`) olarak isaretlenir.
 
+## Duzeltme onerisi
+
+Bir bulgu icin duzeltme yalnizca istenince uretilir. Backend dosyayi analiz edilen commit'ten
+(`headSha`) GitHub'dan okur, AI servisinin `POST /v1/patch` ucuna gonderir ve donen her edit'in
+dosyada tam bir kez eslestigini kendisi de kontrol eder. Uymayan duzeltme `NO_PATCH` olarak saklanir.
+Is arka planda calisir; kayit once `RUNNING` olur.
+
+| Uc | Aciklama |
+|---|---|
+| `POST /api/v1/findings/{findingId}/patch` | Uretimi baslatir, `202` ve `RUNNING` kayit. `409` zaten suruyor, `422` analiz tamamlanmamis, `503` kuyruk dolu |
+| `GET /api/v1/findings/{findingId}/patch` | Bulgunun en yeni duzeltmesi, yoksa `404` |
+| `GET /api/v1/patches` | Son 50 duzeltme (Patch history) |
+| `GET /api/v1/patches/{id}` | Tek duzeltme |
+
+`status`: `RUNNING`, `READY` (edit'ler hazir), `NO_PATCH` (`reason` neden), `FAILED` (`errorCode`:
+`github_error`, `too_large`, AI hata kodlari, `interrupted`). `stale: true`, ayni PR'in daha yeni bir
+commit'i analiz edildigi icin duzeltmenin eski koda ait oldugunu gosterir. Duzeltme PR'a uygulanmaz.
+
 ## GitHub ile giris
 
 `GITHUB_OAUTH_CLIENT_ID` ve `GITHUB_OAUTH_CLIENT_SECRET` doluysa analiz uclari yalnizca

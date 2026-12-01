@@ -52,6 +52,7 @@ app:
     base-url: ${AI_SERVICE_URL:http://localhost:8000}
     provider: ${AI_PROVIDER:gemini}   # gemini | local
     prompt-version: review_v2
+    patch-prompt-version: patch_v1
     connect-timeout: 3s
     read-timeout: ${AI_READ_TIMEOUT:300s}   # AI servisi yedek modelleri de dener
     max-attempts: 3                    # yalnizca tekrar denenebilir hatalarda

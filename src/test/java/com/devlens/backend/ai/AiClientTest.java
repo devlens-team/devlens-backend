@@ -166,7 +166,7 @@ class AiClientTest {
     private AiClient client(Duration readTimeout) {
         URI baseUrl = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         return AiClient.create(RestClient.builder(), new AiProperties(baseUrl, "gemini", "review_v1",
-                Duration.ofSeconds(2), readTimeout, 3, Duration.ofMillis(1)));
+                Duration.ofSeconds(2), readTimeout, 3, Duration.ofMillis(1), "patch_v1"));
     }
 
     private static AiServiceException failureOf(AiClient client) {
