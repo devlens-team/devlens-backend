@@ -1,6 +1,9 @@
 spring:
   application:
     name: devlens-backend
+  autoconfigure:
+    # Kullanici adi ve sifre ile giris yok; Spring'in rastgele sifreli kullanicisi olusturulmaz.
+    exclude: org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration
   config:
     # .env varsa okunur (git'e gonderilmez). Terminalde tanimli degiskenler onceliklidir.
     import: optional:file:.env[.properties]
@@ -28,8 +31,21 @@ spring:
 
 server:
   port: ${SERVER_PORT:8080}
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax   # GitHub'dan donus ust duzey bir GET oldugu icin cerez gider
 
 app:
+  auth:
+    # client-id ve client-secret doluysa API GitHub girisi ister; bos ise yalnizca local profilinde aciktir.
+    github:
+      client-id: ${GITHUB_OAUTH_CLIENT_ID:}
+      client-secret: ${GITHUB_OAUTH_CLIENT_SECRET:}
+    allowed-users: ${DEVLENS_ALLOWED_USERS:}   # GitHub kullanici adlari, virgulle
+    frontend-url: ${APP_FRONTEND_URL:http://localhost:5173}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   ai:

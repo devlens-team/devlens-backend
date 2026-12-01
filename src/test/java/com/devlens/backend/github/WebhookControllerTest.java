@@ -1,5 +1,6 @@
 package com.devlens.backend.github;
 
+import com.devlens.backend.auth.SecurityConfig;
 import com.devlens.backend.review.service.PullRequestReviewService;
 import com.devlens.backend.review.service.PullRequestReviewService.Submission;
 import org.junit.jupiter.api.BeforeEach;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -23,7 +25,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@WebMvcTest(controllers = WebhookController.class, properties = "app.github.webhook-secret=test-secret")
+@WebMvcTest(controllers = WebhookController.class,
+        properties = {"app.github.webhook-secret=test-secret", "app.auth.github.client-id="})
+@Import(SecurityConfig.class)
 @EnableConfigurationProperties(GitHubProperties.class)
 class WebhookControllerTest {
 

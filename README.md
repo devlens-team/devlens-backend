@@ -88,6 +88,28 @@ Analiz basladigi anda `status` alani `RUNNING` olan bir kayit olusur ve sonuc ge
 AI servisi hata verirse `status` `FAILED` olur, nedeni `errorCode` alanindadir. Backend analiz
 surerken kapanirsa kayit bir sonraki acilista `FAILED` (`interrupted`) olarak isaretlenir.
 
+## GitHub ile giris
+
+`GITHUB_OAUTH_CLIENT_ID` ve `GITHUB_OAUTH_CLIENT_SECRET` doluysa analiz uclari yalnizca
+`DEVLENS_ALLOWED_USERS` listesindeki GitHub kullanicilarina acilir. `ping`, saglik uclari ve webhook
+(imzasiyla korunur) oturum istemez. Iki deger bos ise yalnizca `local` profilinde her sey aciktir;
+baska profilde uygulama acilmaz.
+
+Kurulum (mevcut GitHub App kullanilir):
+
+1. App ayarlarinda **Callback URL**: `http://localhost:5173/api/v1/auth/callback`
+2. **Generate a new client secret** ile secret uretin.
+3. `.env` icine `Client ID`, secret ve kullanici adlarini yazin, backend'i yeniden baslatin.
+
+| Uc nokta | Aciklama |
+|---|---|
+| `GET /api/v1/auth/me` | Giris gerekli mi ve kim giris yapmis |
+| `GET /api/v1/auth/login/github` | GitHub'a yonlendirir |
+| `POST /api/v1/auth/logout` | Oturumu kapatir (CSRF token'i ister) |
+
+Oturum bellekte tutulur; backend yeniden baslarsa yeniden giris gerekir. Giris ayarliyken elle
+analiz (`POST /api/v1/analyses`) de oturum ister.
+
 ## Local veritabani (Docker)
 
 | | |

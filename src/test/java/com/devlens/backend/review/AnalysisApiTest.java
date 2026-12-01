@@ -32,7 +32,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** Gercek veritabani, sahte AI istemcisi. Her test sonunda kayitlar geri alinir. */
-@SpringBootTest
+// Gelistiricinin .env dosyasinda giris ayarli olsa da bu testler oturumsuz calisir.
+@SpringBootTest(properties = "app.auth.github.client-id=")
 @AutoConfigureMockMvc
 @Transactional
 class AnalysisApiTest {
