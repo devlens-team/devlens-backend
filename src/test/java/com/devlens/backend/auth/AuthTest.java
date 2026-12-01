@@ -45,6 +45,9 @@ class AuthTest {
         mockMvc.perform(post("/api/v1/analyses").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isUnauthorized());
 
+        mockMvc.perform(post("/api/v1/analyses/{id}/rerun", "00000000-0000-0000-0000-000000000000").with(csrf()))
+                .andExpect(status().isUnauthorized());
+
         mockMvc.perform(get("/api/v1/analyses").with(oauth2Login())).andExpect(status().isOk());
     }
 

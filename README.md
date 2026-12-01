@@ -76,6 +76,7 @@ webhook'u yeniden gondermek (Redeliver) gerekir.
 | `POST /api/v1/analyses` | Analiz baslatir (**yalnizca `local` profili**) |
 | `GET /api/v1/analyses` | Son 50 analiz; her kayitta `findingCount`, `severityCounts`, `categoryCounts`, `model`, `latencyMs`, `errorCode`, `prTitle`, `prAuthor`, `headBranch` |
 | `GET /api/v1/analyses/{id}` | Bulgular ve atlanan dosyalar |
+| `POST /api/v1/analyses/{id}/rerun` | PR'in guncel commit'ini yeniden analiz eder; `202` ve yeni kaydin `id` degeri. Commit'e daha once yorum yazildiysa ikincisi yazilmaz. `409` zaten suruyor, `502` GitHub okunamadi, `422` dosya yok, `503` kuyruk dolu |
 
 Deneme icin once AI servisini calistirin (`devlens-ai` README, sahte mod), sonra:
 

@@ -35,6 +35,10 @@ public class AnalysisService {
 
     private static final int LIST_LIMIT = 50;
 
+    /** RUNNING olarak kaydedilmis, sonucu beklenen analiz. */
+    public record Started(UUID id, AiContract.AnalyzeRequest request) {
+    }
+
     private final AiClient aiClient;
     private final AiProperties aiProperties;
     private final AnalyzeResponseValidator validator;
@@ -53,11 +57,22 @@ public class AnalysisService {
     /** notSent: AI servisine hic gonderilmeyen dosyalar; sonuca atlanan dosya olarak eklenir. */
     public AnalysisDetail create(CreateAnalysisRequest input, PullRequestInfo pullRequest,
                                  List<SkippedFile> notSent) {
+        return complete(start(input, pullRequest), notSent);
+    }
+
+    /** RUNNING kaydini olusturur; sonucu complete ya da abort yazar. */
+    public Started start(CreateAnalysisRequest input, PullRequestInfo pullRequest) {
         AiContract.AnalyzeRequest request = toAiRequest(input);
-        Analysis started = Analysis.running(request.repo(), request.prNumber(), request.headSha(),
+        Analysis analysis = Analysis.running(request.repo(), request.prNumber(), request.headSha(),
                 request.provider(), request.promptVersion());
-        started.describePullRequest(pullRequest);
-        UUID id = repository.save(started).getId();
+        analysis.describePullRequest(pullRequest);
+        return new Started(repository.save(analysis).getId(), request);
+    }
+
+    /** Baslamis analizi AI servisine gonderir ve sonucu yazar. */
+    public AnalysisDetail complete(Started started, List<SkippedFile> notSent) {
+        UUID id = started.id();
+        AiContract.AnalyzeRequest request = started.request();
         try {
             AnalyzeResponseValidator.Result result = validator.validate(request, aiClient.analyze(request));
             List<SkippedFile> skipped = new ArrayList<>(result.skippedFiles());
@@ -72,6 +87,11 @@ public class AnalysisService {
             finish(id, analysis -> analysis.fail("internal", "Beklenmeyen bir hata olustu"));
             throw e;
         }
+    }
+
+    /** Baslamis ama calistirilamayan analiz. */
+    public void abort(Started started, String errorCode, String errorMessage) {
+        finish(started.id(), analysis -> analysis.fail(errorCode, errorMessage));
     }
 
     /** AI servisine ulasmadan once olusan hata (ornegin GitHub'dan diff alinamadi). */

@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
@@ -177,6 +178,77 @@ class PullRequestReviewServiceTest {
         PullRequestReviewService busy = new PullRequestReviewService(gitHub, analyses, full);
         assertThat(busy.submit("o/r", 1, SHA)).isEqualTo(PullRequestReviewService.Submission.BUSY);
         assertThat(busy.submit("o/r", 1, SHA)).isEqualTo(PullRequestReviewService.Submission.BUSY);
+    }
+
+    @Test
+    void rerunAnalysesTheCurrentCommitAndPostsWhenItHasNoReview() {
+        head(SHA);
+        files(new GitHubApi.ChangedFile("a.py", null, "added", "@@ -0,0 +1 @@\n+a", 1));
+        rerunReturns(AnalysisStatus.COMPLETED);
+        when(gitHub.createReview(eq("o/r"), eq(1), any())).thenReturn("https://review");
+
+        assertThat(service.rerun("o/r", 1)).isEqualTo(ID);
+
+        ArgumentCaptor<CreateAnalysisRequest> request = ArgumentCaptor.forClass(CreateAnalysisRequest.class);
+        verify(analyses).start(request.capture(), eq(INFO));
+        assertThat(request.getValue().headSha()).isEqualTo(SHA);
+        verify(analyses).markReviewPosted(ID, "https://review");
+    }
+
+    @Test
+    void rerunDoesNotCommentTwiceOnTheSameCommit() {
+        head(SHA);
+        files(new GitHubApi.ChangedFile("a.py", null, "added", "@@ -0,0 +1 @@\n+a", 1));
+        rerunReturns(AnalysisStatus.COMPLETED);
+        when(analyses.isAlreadyReviewed("o/r", 1, SHA)).thenReturn(true);
+
+        service.rerun("o/r", 1);
+
+        verify(analyses).complete(any(), anyList());
+        verify(gitHub, never()).createReview(any(), eq(1), any());
+    }
+
+    @Test
+    void rerunReportsGitHubFailureWithoutRecordingAnAnalysis() {
+        when(gitHub.getPullRequest("o/r", 1)).thenThrow(new GitHubException("bulunamadi"));
+
+        assertThatThrownBy(() -> service.rerun("o/r", 1))
+                .isInstanceOfSatisfying(RerunRejectedException.class, e -> assertThat(e.getReason())
+                        .isEqualTo(RerunRejectedException.Reason.GITHUB_UNAVAILABLE));
+
+        verify(analyses, never()).start(any(), any());
+    }
+
+    @Test
+    void rerunIsRefusedWhileTheCommitIsRunningAndFullQueueClosesTheRecord() {
+        head(SHA);
+        files(new GitHubApi.ChangedFile("a.py", null, "added", "@@ -0,0 +1 @@\n+a", 1));
+        rerunReturns(AnalysisStatus.COMPLETED);
+        List<Runnable> queued = new ArrayList<>();
+        PullRequestReviewService waiting = new PullRequestReviewService(gitHub, analyses, queued::add);
+        waiting.rerun("o/r", 1);
+
+        assertThatThrownBy(() -> waiting.rerun("o/r", 1))
+                .isInstanceOfSatisfying(RerunRejectedException.class, e -> assertThat(e.getReason())
+                        .isEqualTo(RerunRejectedException.Reason.ALREADY_RUNNING));
+
+        TaskExecutor full = task -> {
+            throw new TaskRejectedException("dolu");
+        };
+        PullRequestReviewService busy = new PullRequestReviewService(gitHub, analyses, full);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatThrownBy(() -> busy.rerun("o/r", 1))
+                    .isInstanceOfSatisfying(RerunRejectedException.class, e -> assertThat(e.getReason())
+                            .isEqualTo(RerunRejectedException.Reason.BUSY));
+        }
+        verify(analyses, times(2)).abort(any(), eq("busy"), any());
+    }
+
+    private void rerunReturns(AnalysisStatus status) {
+        when(analyses.start(any(), any())).thenReturn(new AnalysisService.Started(ID, null));
+        when(analyses.complete(any(), anyList())).thenReturn(new AnalysisDetail(ID, "o/r", 1, SHA,
+                INFO.title(), INFO.author(), INFO.headBranch(), status, "gemini", "review_v2", "m", 1, 1, 1,
+                null, null, Instant.now(), null, List.of(), List.of()));
     }
 
     private void head(String sha) {

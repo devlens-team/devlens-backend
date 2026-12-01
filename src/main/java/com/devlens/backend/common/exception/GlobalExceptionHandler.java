@@ -1,5 +1,6 @@
 package com.devlens.backend.common.exception;
 
+import com.devlens.backend.review.service.RerunRejectedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -18,6 +19,17 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceNotFoundException.class)
     public ProblemDetail handleNotFound(ResourceNotFoundException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, ex.getMessage());
+    }
+
+    @ExceptionHandler(RerunRejectedException.class)
+    public ProblemDetail handleRerunRejected(RerunRejectedException ex) {
+        HttpStatus status = switch (ex.getReason()) {
+            case ALREADY_RUNNING -> HttpStatus.CONFLICT;
+            case GITHUB_UNAVAILABLE -> HttpStatus.BAD_GATEWAY;
+            case NOTHING_TO_ANALYZE -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case BUSY -> HttpStatus.SERVICE_UNAVAILABLE;
+        };
+        return ProblemDetail.forStatusAndDetail(status, ex.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

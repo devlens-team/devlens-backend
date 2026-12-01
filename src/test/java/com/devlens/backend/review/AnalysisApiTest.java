@@ -3,6 +3,8 @@ package com.devlens.backend.review;
 import com.devlens.backend.ai.AiClient;
 import com.devlens.backend.ai.AiContract;
 import com.devlens.backend.ai.AiServiceException;
+import com.devlens.backend.github.GitHubClient;
+import com.devlens.backend.github.GitHubException;
 import com.devlens.backend.review.entity.PullRequestInfo;
 import com.devlens.backend.review.service.AnalysisService;
 import com.jayway.jsonpath.JsonPath;
@@ -59,6 +61,9 @@ class AnalysisApiTest {
 
     @MockitoBean
     private AiClient aiClient;
+
+    @MockitoBean
+    private GitHubClient gitHub;
 
     @Test
     void storesFindingsAndReadsThemBack() throws Exception {
@@ -198,6 +203,20 @@ class AnalysisApiTest {
                     .andExpect(status().isBadRequest());
         }
         verifyNoInteractions(aiClient);
+    }
+
+    @Test
+    void rerunTellsWhyItCouldNotStart() throws Exception {
+        mockMvc.perform(post("/api/v1/analyses/{id}/rerun", "00000000-0000-0000-0000-000000000000"))
+                .andExpect(status().isNotFound());
+
+        analysisService.recordFailure("devlens-team/demo", 7, SHA, PullRequestInfo.UNKNOWN, "github_error", "hata");
+        String body = mockMvc.perform(get("/api/v1/analyses")).andReturn().getResponse().getContentAsString();
+        String id = JsonPath.read(body, "$[0].id");
+        when(gitHub.getPullRequest("devlens-team/demo", 7)).thenThrow(new GitHubException("bulunamadi"));
+
+        mockMvc.perform(post("/api/v1/analyses/{id}/rerun", id))
+                .andExpect(status().isBadGateway());
     }
 
     @Test
