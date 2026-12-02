@@ -260,7 +260,8 @@ public class PatchService {
                 analysis.getPrNumber(), finding.getFilePath(), finding.getTitle(), finding.getSeverity(),
                 patch.getSourceSha(), patch.getStatus(), stale, patch.getReason(), patch.getExplanation(),
                 read(patch.getEdits(), EDITS), read(patch.getNewFiles(), NEW_FILES), patch.getModel(),
-                patch.getLatencyMs(), patch.getErrorCode(), patch.getErrorMessage(), patch.getCreatedAt());
+                patch.getLatencyMs(), patch.getErrorCode(), patch.getErrorMessage(), patch.getCreatedAt(),
+                patch.getApprovedBy(), patch.getApprovedAt(), patch.getReviewUrl());
     }
 
     private static <T> List<T> read(String json, TypeReference<List<T>> type) {

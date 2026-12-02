@@ -76,6 +76,17 @@ public class SuggestedPatch {
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
+    /** Onaylayan GitHub kullanicisi; giris kapaliysa "local". */
+    @Column(name = "approved_by")
+    private String approvedBy;
+
+    @Column(name = "approved_at")
+    private Instant approvedAt;
+
+    /** Onayla PR'a yazilan incelemenin adresi. */
+    @Column(name = "review_url")
+    private String reviewUrl;
+
     static SuggestedPatch running(Finding finding, Analysis analysis) {
         SuggestedPatch patch = new SuggestedPatch();
         patch.finding = finding;
@@ -106,6 +117,12 @@ public class SuggestedPatch {
         this.status = PatchStatus.FAILED;
         this.errorCode = errorCode;
         this.errorMessage = errorMessage;
+    }
+
+    void approve(String approvedBy, String reviewUrl) {
+        this.approvedBy = approvedBy;
+        this.reviewUrl = reviewUrl;
+        this.approvedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
     }
 
     private void record(Usage usage) {

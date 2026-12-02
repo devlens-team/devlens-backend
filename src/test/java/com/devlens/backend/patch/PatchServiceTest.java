@@ -4,6 +4,7 @@ import com.devlens.backend.ai.AiClient;
 import com.devlens.backend.ai.AiContract;
 import com.devlens.backend.ai.AiServiceException;
 import com.devlens.backend.common.exception.ResourceNotFoundException;
+import com.devlens.backend.github.GitHubApi;
 import com.devlens.backend.github.GitHubClient;
 import com.devlens.backend.github.GitHubException;
 import com.devlens.backend.review.dto.AnalysisDetail;
@@ -25,6 +26,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** Kayitlar gercekten commit edilir; her test kendi analizlerini (ve bagli duzeltmeleri) siler. */
@@ -39,6 +44,9 @@ class PatchServiceTest {
 
     @Autowired
     private PatchService patchService;
+
+    @Autowired
+    private PatchApprovalService approvalService;
 
     @Autowired
     private AnalysisService analysisService;
@@ -198,6 +206,81 @@ class PatchServiceTest {
                 List.of(new AiContract.NewFile("app/evil.py", "x")), FILE, CONTENT)).isFalse();
         assertThat(PatchService.applies(List.of(good),
                 List.of(new AiContract.NewFile("tests/../app/x.py", "x")), FILE, CONTENT)).isFalse();
+    }
+
+    @Test
+    void approvedPatchIsPostedAsSuggestion() {
+        PatchView ready = readyPatch();
+        openPullRequest(SHA);
+        when(gitHub.listFiles(REPO, 1)).thenReturn(List.of(new GitHubApi.ChangedFile(FILE, null, "added",
+                "@@ -0,0 +1,2 @@\n+def find(name):\n+    return " + EVIDENCE, 2)));
+        when(gitHub.createReview(eq(REPO), eq(1), any())).thenReturn("https://github.com/review/1");
+
+        PatchView approved = approvalService.approve(ready.id(), "batuhanylmz60");
+
+        assertThat(approved.approvedBy()).isEqualTo("batuhanylmz60");
+        assertThat(approved.approvedAt()).isNotNull();
+        assertThat(approved.reviewUrl()).isEqualTo("https://github.com/review/1");
+        verify(gitHub).createReview(eq(REPO), eq(1), org.mockito.ArgumentMatchers.argThat(review ->
+                review.comments().size() == 1 && review.comments().getFirst().body().contains("```suggestion")));
+
+        assertThatThrownBy(() -> approvalService.approve(ready.id(), "batuhanylmz60"))
+                .isInstanceOfSatisfying(PatchRejectedException.class,
+                        e -> assertThat(e.getReason()).isEqualTo(PatchRejectedException.Reason.ALREADY_APPROVED));
+    }
+
+    @Test
+    void approvalIsRefusedWhenThePullRequestMovedOn() {
+        PatchView ready = readyPatch();
+        openPullRequest("ffff0000");
+
+        assertThatThrownBy(() -> approvalService.approve(ready.id(), null))
+                .isInstanceOfSatisfying(PatchRejectedException.class,
+                        e -> assertThat(e.getReason()).isEqualTo(PatchRejectedException.Reason.STALE));
+        verify(gitHub, never()).createReview(anyString(), anyInt(), any());
+        assertThat(patchService.latestFor(ready.findingId()).approvedAt()).isNull();
+    }
+
+    @Test
+    void rejectedLineCommentsFallBackToSummary() {
+        PatchView ready = readyPatch();
+        openPullRequest(SHA);
+        when(gitHub.listFiles(REPO, 1)).thenReturn(List.of());
+        when(gitHub.createReview(eq(REPO), eq(1), any())).thenReturn("https://github.com/review/2");
+
+        PatchView approved = approvalService.approve(ready.id(), null);
+
+        assertThat(approved.approvedBy()).isEqualTo(PatchApprovalService.LOCAL_USER);
+        verify(gitHub).createReview(eq(REPO), eq(1), org.mockito.ArgumentMatchers.argThat(review ->
+                review.comments().isEmpty() && review.body().contains("```diff")));
+    }
+
+    @Test
+    void onlyReadyPatchCanBeApproved() {
+        UUID findingId = reviewedFinding(SHA);
+        when(gitHub.getFileContent(anyString(), anyString(), anyString())).thenThrow(new GitHubException("Not Found"));
+        patchService.generate(findingId);
+        PatchView failed = awaitDone(findingId);
+
+        assertThatThrownBy(() -> approvalService.approve(failed.id(), null))
+                .isInstanceOfSatisfying(PatchRejectedException.class,
+                        e -> assertThat(e.getReason()).isEqualTo(PatchRejectedException.Reason.NOT_READY));
+    }
+
+    private PatchView readyPatch() {
+        UUID findingId = reviewedFinding(SHA);
+        when(gitHub.getFileContent(REPO, FILE, SHA)).thenReturn(CONTENT);
+        when(aiClient.patch(any())).thenReturn(patch("ok", List.of(
+                new AiContract.Edit(FILE, EVIDENCE, "db.execute(\"select ?\", (name,))"))));
+        patchService.generate(findingId);
+        PatchView done = awaitDone(findingId);
+        assertThat(done.status()).isEqualTo(PatchStatus.READY);
+        return done;
+    }
+
+    private void openPullRequest(String headSha) {
+        when(gitHub.getPullRequest(REPO, 1)).thenReturn(new GitHubApi.PullRequest("open", false, "Title",
+                new GitHubApi.User("someone"), new GitHubApi.Head(headSha, "feature")));
     }
 
     private UUID reviewedFinding(String sha) {

@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * guvenilmezdir): GitHub'da kimseyi etiketlemeyecek, HTML, resim ya da gizli link olusturmayacak
  * hale getirilir.
  */
-final class ReviewFormatter {
+public final class ReviewFormatter {
 
     private static final String ZERO_WIDTH_SPACE = "​";
     private static final int MAX_LISTED_SKIPPED = 20;
@@ -96,7 +96,7 @@ final class ReviewFormatter {
     }
 
     /** Kod blogu disinda gosterilecek guvenilmeyen metin. */
-    static String text(String value) {
+    public static String text(String value) {
         return value
                 .replace("&", "&amp;")
                 .replace("<", "&lt;")
@@ -108,11 +108,11 @@ final class ReviewFormatter {
                 .replace("://", ":" + ZERO_WIDTH_SPACE + "//"); // adresler tiklanabilir olmasin
     }
 
-    private static String code(String value) {
+    public static String code(String value) {
         return "`" + value.replace("`", "'") + "`";
     }
 
-    private static int longestBacktickRun(String value) {
+    public static int longestBacktickRun(String value) {
         Matcher matcher = BACKTICKS.matcher(value);
         int longest = 0;
         while (matcher.find()) {

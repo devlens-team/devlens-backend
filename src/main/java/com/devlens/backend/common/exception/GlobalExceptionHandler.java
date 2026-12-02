@@ -36,11 +36,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(PatchRejectedException.class)
     public ProblemDetail handlePatchRejected(PatchRejectedException ex) {
         HttpStatus status = switch (ex.getReason()) {
-            case ALREADY_RUNNING -> HttpStatus.CONFLICT;
-            case NOT_COMPLETED -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case ALREADY_RUNNING, ALREADY_APPROVED, STALE, PULL_REQUEST_CLOSED -> HttpStatus.CONFLICT;
+            case NOT_COMPLETED, NOT_READY -> HttpStatus.UNPROCESSABLE_CONTENT;
             case BUSY -> HttpStatus.SERVICE_UNAVAILABLE;
+            case GITHUB_UNAVAILABLE -> HttpStatus.BAD_GATEWAY;
         };
-        return ProblemDetail.forStatusAndDetail(status, ex.getMessage());
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
+        problem.setProperty("reason", ex.getReason().name());
+        return problem;
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

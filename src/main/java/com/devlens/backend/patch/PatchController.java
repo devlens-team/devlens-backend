@@ -2,6 +2,8 @@ package com.devlens.backend.patch;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -16,6 +18,7 @@ import java.util.UUID;
 public class PatchController {
 
     private final PatchService service;
+    private final PatchApprovalService approval;
 
     /** Uretimi baslatir; kayit RUNNING doner, sonuc ayni bulgunun GET ucundan izlenir. */
     @PostMapping("/api/v1/findings/{findingId}/patch")
@@ -39,5 +42,11 @@ public class PatchController {
     @GetMapping("/api/v1/patches/{id}")
     public PatchView get(@PathVariable UUID id) {
         return service.get(id);
+    }
+
+    /** Insan onayi: duzeltmeyi PR'a GitHub onerisi olarak yazar. Branch'e commit atilmaz. */
+    @PostMapping("/api/v1/patches/{id}/approve")
+    public PatchView approve(@PathVariable UUID id, @AuthenticationPrincipal OAuth2User user) {
+        return approval.approve(id, user == null ? null : user.getAttribute("login"));
     }
 }
