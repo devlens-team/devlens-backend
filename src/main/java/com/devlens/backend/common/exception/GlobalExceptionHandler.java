@@ -1,5 +1,6 @@
 package com.devlens.backend.common.exception;
 
+import com.devlens.backend.patch.PatchRejectedException;
 import com.devlens.backend.review.service.RerunRejectedException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -27,6 +28,16 @@ public class GlobalExceptionHandler {
             case ALREADY_RUNNING -> HttpStatus.CONFLICT;
             case GITHUB_UNAVAILABLE -> HttpStatus.BAD_GATEWAY;
             case NOTHING_TO_ANALYZE -> HttpStatus.UNPROCESSABLE_CONTENT;
+            case BUSY -> HttpStatus.SERVICE_UNAVAILABLE;
+        };
+        return ProblemDetail.forStatusAndDetail(status, ex.getMessage());
+    }
+
+    @ExceptionHandler(PatchRejectedException.class)
+    public ProblemDetail handlePatchRejected(PatchRejectedException ex) {
+        HttpStatus status = switch (ex.getReason()) {
+            case ALREADY_RUNNING -> HttpStatus.CONFLICT;
+            case NOT_COMPLETED -> HttpStatus.UNPROCESSABLE_CONTENT;
             case BUSY -> HttpStatus.SERVICE_UNAVAILABLE;
         };
         return ProblemDetail.forStatusAndDetail(status, ex.getMessage());
