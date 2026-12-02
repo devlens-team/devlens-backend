@@ -3,12 +3,18 @@ package com.devlens.backend.github;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -156,6 +162,52 @@ public class GitHubClient {
             throw new GitHubException("GitHub inceleme yaniti eksik");
         }
         return created.htmlUrl();
+    }
+
+    /**
+     * Deponun verilen commit'teki zip arsivi. GitHub arsivi gecici bir codeload adresine yonlendirir;
+     * o adres kimlik bilgisi tasidigi icin ikinci istege Authorization eklenmez. maxBytes asilirsa durur.
+     */
+    public byte[] downloadArchive(String repo, String sha, long maxBytes) {
+        RepoName name = RepoName.parse(repo);
+        if (!sha.matches("[0-9a-f]{7,64}")) {
+            throw new GitHubException("Gecersiz commit");
+        }
+        String authorization = authorization(name);
+        ResponseEntity<Void> redirect = call("Arsiv adresi alinamadi", () -> restClient.get()
+                .uri("/repos/{owner}/{repo}/zipball/{sha}", name.owner(), name.repo(), sha)
+                .headers(headers -> setAuthorization(headers, authorization))
+                .retrieve()
+                .toBodilessEntity());
+        URI location = redirect.getHeaders().getLocation();
+        if (location == null || !"https".equals(location.getScheme()) && !location.getHost()
+                .equals(properties.apiUrl().getHost())) {
+            throw new GitHubException("GitHub arsiv adresi vermedi");
+        }
+        HttpClient http = HttpClient.newBuilder().connectTimeout(properties.connectTimeout()).build();
+        HttpRequest request = HttpRequest.newBuilder(location)
+                .timeout(Duration.ofMinutes(2))
+                .header(HttpHeaders.USER_AGENT, "devlens-backend")
+                .GET().build();
+        try {
+            HttpResponse<InputStream> response = http.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) {
+                    throw new GitHubException("Arsiv indirilemedi (HTTP " + response.statusCode() + ")",
+                            response.statusCode(), null);
+                }
+                byte[] bytes = body.readNBytes((int) Math.min(Integer.MAX_VALUE - 8, maxBytes + 1));
+                if (bytes.length > maxBytes) {
+                    throw new GitHubException("Arsiv izin verilen boyuttan buyuk");
+                }
+                return bytes;
+            }
+        } catch (IOException e) {
+            throw new GitHubException("Arsiv indirilemedi (GitHub'a ulasilamadi)", 0, e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new GitHubException("Arsiv indirme kesildi", 0, e);
+        }
     }
 
     /** Istegin Authorization degeri; kimlik yoksa null. */
