@@ -49,6 +49,24 @@ public class AiClient {
         return withRetry(() -> send("/v1/patch", request, AiContract.Patch.class));
     }
 
+    /** Secilebilecek modeller. Tekrar denenmez; arayuz bekletilmez. */
+    public AiContract.ModelList listModels() {
+        try {
+            AiContract.ModelList list = restClient.get().uri("/v1/models").retrieve()
+                    .body(AiContract.ModelList.class);
+            if (list == null || list.models() == null) {
+                throw new AiServiceException("invalid_response", "AI servisi bos model listesi dondurdu", false);
+            }
+            return list;
+        } catch (RestClientResponseException e) {
+            throw fromErrorResponse(e);
+        } catch (ResourceAccessException e) {
+            throw fromConnectionError(e);
+        } catch (RestClientException e) {
+            throw new AiServiceException("invalid_response", "AI servisinin yaniti okunamadi", false, e);
+        }
+    }
+
     private <T> T withRetry(java.util.function.Supplier<T> call) {
         int attempt = 1;
         while (true) {

@@ -1,6 +1,8 @@
 package com.devlens.backend.ai;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.annotation.JsonNaming;
 
@@ -35,7 +37,9 @@ public final class AiContract {
             List<DiffFile> files,
             String contextLevel,
             String provider,
-            String promptVersion) {
+            String promptVersion,
+            /** Secilen model; null ise AI servisinin varsayilani. */
+            String model) {
     }
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -83,7 +87,8 @@ public final class AiContract {
             String headSha,
             List<ContextFile> fileContents,
             String provider,
-            String promptVersion) {
+            String promptVersion,
+            String model) {
     }
 
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
@@ -112,5 +117,11 @@ public final class AiContract {
     }
 
     public record ErrorDetail(String code, String message, Boolean retryable) {
+    }
+
+    /** AI servisinin GET /v1/models yaniti. fake: sahte modda secim etkisizdir. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record ModelList(String provider, @JsonProperty("default") String defaultModel, List<String> models,
+                            boolean fake) {
     }
 }

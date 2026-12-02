@@ -104,6 +104,8 @@ Is arka planda calisir; kayit once `RUNNING` olur.
 | `GET /api/v1/patches` | Son 50 duzeltme (Patch history) |
 | `GET /api/v1/patches/{id}` | Tek duzeltme |
 | `POST /api/v1/patches/{id}/approve` | Insan onayi: duzeltmeyi PR'a GitHub onerisi (suggestion) olarak yazar; `approvedBy`, `approvedAt`, `reviewUrl` dolar. `422` hazir degil, `409` zaten yazildi / PR'in yeni commit'i var / PR kapali, `502` GitHub hatasi |
+| `GET /api/v1/settings/model` | Analiz ve duzeltmede kullanilan model: `selected` (null = AI servisinin varsayilani), `defaultModel`, `options`; AI servisine ulasilamazsa `error` dolar |
+| `PUT /api/v1/settings/model` | `{"model": "..."}` secer, `null` varsayilana dondurur. `422` bilinmeyen model, `503` AI servisine ulasilamadi |
 
 Onayda branch'e commit atilmaz. PR'in diff'inde gorunen satirlara dusen degisiklikler satir onerisi
 olur ve GitHub'da "Commit suggestion" ile uygulanir; kalanlar ve yeni test dosyalari inceleme metnine

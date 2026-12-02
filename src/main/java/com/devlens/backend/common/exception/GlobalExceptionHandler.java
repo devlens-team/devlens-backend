@@ -2,6 +2,7 @@ package com.devlens.backend.common.exception;
 
 import com.devlens.backend.patch.PatchRejectedException;
 import com.devlens.backend.review.service.RerunRejectedException;
+import com.devlens.backend.settings.ModelSelectionException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -44,6 +45,12 @@ public class GlobalExceptionHandler {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, ex.getMessage());
         problem.setProperty("reason", ex.getReason().name());
         return problem;
+    }
+
+    @ExceptionHandler(ModelSelectionException.class)
+    public ProblemDetail handleModelSelection(ModelSelectionException ex) {
+        HttpStatus status = ex.isUnavailable() ? HttpStatus.SERVICE_UNAVAILABLE : HttpStatus.UNPROCESSABLE_CONTENT;
+        return ProblemDetail.forStatusAndDetail(status, ex.getMessage());
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
