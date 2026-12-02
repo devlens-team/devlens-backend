@@ -1,5 +1,6 @@
 package com.devlens.backend.review.service;
 
+import com.devlens.backend.settings.ModelSettingService;
 import com.devlens.backend.ai.AiClient;
 import com.devlens.backend.ai.AiContract;
 import com.devlens.backend.ai.AiProperties;
@@ -44,6 +45,7 @@ public class AnalysisService {
     private final AnalyzeResponseValidator validator;
     private final AnalysisRepository repository;
     private final TransactionTemplate transaction;
+    private final ModelSettingService modelSetting;
 
     /**
      * Analizi RUNNING olarak kaydeder, diff'i AI servisine gonderir ve sonucu ayni kayda yazar.
@@ -162,6 +164,6 @@ public class AnalysisService {
                         file.patch(), file.language(), file.truncated()))
                 .toList();
         return new AiContract.AnalyzeRequest(input.repo(), input.prNumber(), input.headSha(), files,
-                "diff", aiProperties.provider(), aiProperties.promptVersion());
+                "diff", aiProperties.provider(), aiProperties.promptVersion(), modelSetting.selected());
     }
 }

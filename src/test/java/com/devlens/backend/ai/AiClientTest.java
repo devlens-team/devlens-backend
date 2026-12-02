@@ -99,6 +99,21 @@ class AiClientTest {
     }
 
     @Test
+    void readsModelList() {
+        replies.add(new Reply(200, """
+                {"provider":"gemini","default":"gemini-2.5-flash","models":["gemini-2.5-flash","gemini-2.5-pro"],
+                "fake":false}
+                """));
+
+        AiContract.ModelList list = client(Duration.ofSeconds(5)).listModels();
+
+        assertThat(list.defaultModel()).isEqualTo("gemini-2.5-flash");
+        assertThat(list.models()).containsExactly("gemini-2.5-flash", "gemini-2.5-pro");
+        assertThat(list.fake()).isFalse();
+        assertThat(received.getFirst().path()).isEqualTo("/v1/models");
+    }
+
+    @Test
     void retriesRetryableErrorThenSucceeds() {
         replies.add(new Reply(429, error("rate_limited", true)));
         replies.add(new Reply(200, OK_BODY));
@@ -177,7 +192,7 @@ class AiClientTest {
         return new AiContract.AnalyzeRequest("o/r", 1, "abcdef1",
                 List.of(new AiContract.DiffFile("app/db.py", null, "modified", "@@ -1 +1 @@\n-a\n+b",
                         "python", null)),
-                "diff", "gemini", "review_v1");
+                "diff", "gemini", "review_v1", null);
     }
 
     private static String error(String code, boolean retryable) {

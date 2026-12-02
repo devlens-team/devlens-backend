@@ -66,6 +66,17 @@ app:
     app-private-key-path: ${GITHUB_APP_PRIVATE_KEY_PATH:}
     connect-timeout: 10s
     read-timeout: 30s
+  # Duzeltme dogrulamasi. Imaj: docker build -t devlens-sandbox:1 sandbox
+  sandbox:
+    docker: ${SANDBOX_DOCKER:docker}
+    image: ${SANDBOX_IMAGE:devlens-sandbox:1}
+    memory: 512m
+    cpus: "1"
+    pids-limit: 256
+    install-timeout: 3m
+    test-timeout: 2m
+    max-archive-bytes: 52428800   # 50 MB
+    max-log-chars: 20000
 
 management:
   endpoints:

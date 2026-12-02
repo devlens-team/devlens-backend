@@ -2,6 +2,7 @@ package com.devlens.backend.patch;
 
 import com.devlens.backend.ai.AiClient;
 import com.devlens.backend.ai.AiContract;
+import com.devlens.backend.settings.ModelSettingService;
 import com.devlens.backend.ai.AiProperties;
 import com.devlens.backend.ai.AiServiceException;
 import com.devlens.backend.common.exception.ResourceNotFoundException;
@@ -71,12 +72,14 @@ public class PatchService {
     private final AiProperties aiProperties;
     private final TaskExecutor executor;
     private final TransactionTemplate transaction;
+    private final ModelSettingService modelSetting;
     /** Su an duzeltmesi uretilen bulgular. */
     private final Set<UUID> inProgress = ConcurrentHashMap.newKeySet();
 
     public PatchService(SuggestedPatchRepository patches, FindingRepository findings, GitHubClient gitHub,
                         AiClient aiClient, AiProperties aiProperties,
-                        @Qualifier("reviewExecutor") TaskExecutor executor, TransactionTemplate transaction) {
+                        @Qualifier("reviewExecutor") TaskExecutor executor, TransactionTemplate transaction,
+                        ModelSettingService modelSetting) {
         this.patches = patches;
         this.findings = findings;
         this.gitHub = gitHub;
@@ -84,6 +87,7 @@ public class PatchService {
         this.aiProperties = aiProperties;
         this.executor = executor;
         this.transaction = transaction;
+        this.modelSetting = modelSetting;
     }
 
     /** RUNNING kaydini olusturur, uretimi arka plana birakir ve kaydi dondurur. */
@@ -151,7 +155,7 @@ public class PatchService {
         try {
             result = aiClient.patch(new AiContract.PatchRequest(job.finding(), job.sha(),
                     List.of(new AiContract.ContextFile(job.file(), content, "full_file")),
-                    aiProperties.provider(), aiProperties.patchPromptVersion()));
+                    aiProperties.provider(), aiProperties.patchPromptVersion(), modelSetting.selected()));
         } catch (AiServiceException e) {
             log.warn("Duzeltme uretilemedi: {} ({})", job.repo(), e.getCode());
             finish(job.patchId(), patch -> patch.fail(e.getCode(), e.getMessage()));
@@ -260,7 +264,8 @@ public class PatchService {
                 analysis.getPrNumber(), finding.getFilePath(), finding.getTitle(), finding.getSeverity(),
                 patch.getSourceSha(), patch.getStatus(), stale, patch.getReason(), patch.getExplanation(),
                 read(patch.getEdits(), EDITS), read(patch.getNewFiles(), NEW_FILES), patch.getModel(),
-                patch.getLatencyMs(), patch.getErrorCode(), patch.getErrorMessage(), patch.getCreatedAt());
+                patch.getLatencyMs(), patch.getErrorCode(), patch.getErrorMessage(), patch.getCreatedAt(),
+                patch.getApprovedBy(), patch.getApprovedAt(), patch.getReviewUrl());
     }
 
     private static <T> List<T> read(String json, TypeReference<List<T>> type) {

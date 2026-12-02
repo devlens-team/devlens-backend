@@ -30,5 +30,8 @@ public record PatchView(
         Integer latencyMs,
         String errorCode,
         String errorMessage,
-        Instant createdAt) {
+        Instant createdAt,
+        String approvedBy,
+        Instant approvedAt,
+        String reviewUrl) {
 }

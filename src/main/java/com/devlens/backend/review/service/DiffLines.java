@@ -8,7 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Unified diff'te gorunen satirlarin yeni dosyadaki numaralari (eklenen ve baglam satirlari). */
-final class DiffLines {
+public final class DiffLines {
 
     private static final Pattern HUNK_HEADER =
             Pattern.compile("^@@ -\\d+(?:,(\\d{1,9}))? \\+(\\d{1,9})(?:,(\\d{1,9}))? @@");
@@ -23,7 +23,7 @@ final class DiffLines {
     }
 
     /** Her hunk icin ayri kume. GitHub'da cok satirli bir yorum tek hunk icinde kalmalidir. */
-    static List<NavigableSet<Integer>> hunks(String patch) {
+    public static List<NavigableSet<Integer>> hunks(String patch) {
         List<NavigableSet<Integer>> hunks = new ArrayList<>();
         NavigableSet<Integer> current = new TreeSet<>();
         int oldLeft = 0;

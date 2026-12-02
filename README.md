@@ -103,10 +103,60 @@ Is arka planda calisir; kayit once `RUNNING` olur.
 | `GET /api/v1/findings/{findingId}/patch` | Bulgunun en yeni duzeltmesi, yoksa `404` |
 | `GET /api/v1/patches` | Son 50 duzeltme (Patch history) |
 | `GET /api/v1/patches/{id}` | Tek duzeltme |
+| `POST /api/v1/patches/{id}/approve` | Insan onayi: duzeltmeyi PR'a GitHub onerisi (suggestion) olarak yazar; `approvedBy`, `approvedAt`, `reviewUrl` dolar. `422` hazir degil, `409` zaten yazildi / PR'in yeni commit'i var / PR kapali, `502` GitHub hatasi |
+| `GET /api/v1/settings/model` | Analiz ve duzeltmede kullanilan model: `selected` (null = AI servisinin varsayilani), `defaultModel`, `options`; AI servisine ulasilamazsa `error` dolar |
+| `PUT /api/v1/settings/model` | `{"model": "..."}` secer, `null` varsayilana dondurur. `422` bilinmeyen model, `503` AI servisine ulasilamadi |
+
+Onayda branch'e commit atilmaz. PR'in diff'inde gorunen satirlara dusen degisiklikler satir onerisi
+olur ve GitHub'da "Commit suggestion" ile uygulanir; kalanlar ve yeni test dosyalari inceleme metnine
+yazilir. Yazmadan once PR'in acik oldugu ve basinin duzeltmenin uretildigi commit oldugu denetlenir.
 
 `status`: `RUNNING`, `READY` (edit'ler hazir), `NO_PATCH` (`reason` neden), `FAILED` (`errorCode`:
 `github_error`, `too_large`, AI hata kodlari, `interrupted`). `stale: true`, ayni PR'in daha yeni bir
 commit'i analiz edildigi icin duzeltmenin eski koda ait oldugunu gosterir. Duzeltme PR'a uygulanmaz.
+
+## Sandbox dogrulamasi
+
+Hazir bir duzeltme Docker'da test edilir. Depo duzeltmenin uretildigi commit'ten zip olarak indirilir,
+duzeltme uygulanir ve `python -m pytest` calistirilir. Duzeltmeyle yeni bir test geldiyse o test
+duzeltilmemis kodda da calistirilir; orada basarisiz olmasi testin hatayi yakaladigini gosterir
+(`testCatchesBug`).
+
+Imaj bir kez kurulur:
+
+```powershell
+docker build -t devlens-sandbox:1 sandbox
+```
+
+Guvenlik sinirlari:
+- Testler ag kapali (`--network none`) ve root olmayan bir kullaniciyla calisir.
+- Bellek, CPU ve surec sayisi sinirlidir; yetkiler kaldirilir (`--cap-drop ALL`, `no-new-privileges`).
+- Sure siniri vardir (`app.sandbox.test-timeout`).
+- Klasor baglanmaz; dosyalar `docker cp` ile kopyalanir ve kapsayici is bitince silinir.
+
+Depoda `requirements.txt` varsa paketler ayri bir kapsayicida kurulur. Bu adimda ag aciktir, ama
+yalnizca hazir paketlere (`--only-binary=:all:`) izin verilir ve depo kodu calistirilmaz.
+
+Yalnizca Python/pytest desteklenir.
+
+| Uc nokta | Aciklama |
+|---|---|
+| `POST /api/v1/patches/{id}/validate` | Dogrulamayi baslatir (`202`, kayit `RUNNING`). `422` duzeltme hazir degil, `409` zaten calisiyor, `503` Docker/imaj yok ya da kuyruk dolu. Hata govdesinde `reason` bulunur |
+| `GET /api/v1/patches/{id}/validation` | Duzeltmenin en yeni dogrulamasi (`404` hic yok) |
+| `GET /api/v1/validations` | Son 50 dogrulama |
+| `GET /api/v1/validations/{id}` | Tek dogrulama |
+
+`status`:
+- `PASSED`: duzeltilmis kodda testler gecti.
+- `FAILED`: en az bir test basarisiz oldu ya da testler toplanamadi (`errorCode: not_collected`).
+- `NO_TESTS`: calistirilacak test yok.
+- `ERROR`: dogrulama tamamlanamadi. `errorCode` degerleri:
+  - `patch_mismatch`: kod degismis
+  - `timeout`
+  - `github_error`
+  - `docker_unavailable`, `container_failed`
+  - `too_large`
+  - `interrupted`
 
 ## GitHub ile giris
 
